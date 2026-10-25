@@ -630,13 +630,23 @@ public final class AttemptFrame extends JFrame {
 
         Tasks.run("Submit", () -> {
             if (guest) {
-                return new Object[]{local.score(), local.correctCount(), null};
+                return new Object[]{local.score(), local.correctCount(), null, null};
             }
             try {
                 AttemptDao.SubmitResult result = attemptDao.submit(
                         ctx.user().id(), attemptId, quiz, responses);
-                // Webhook delivery for external quizzes is wired in Phase 12.
-                return new Object[]{result.score(), result.correctCount(), null};
+                // External quizzes: queue the signed result webhook.
+                com.kayde.quizrenderer.core.external.DeliveryService.Outcome delivery = null;
+                if (detail.row().sourceApp() != null) {
+                    try {
+                        delivery = new com.kayde.quizrenderer.core.external.DeliveryService(ctx.config)
+                                .queueResultDelivery(attemptId);
+                    } catch (Exception ignored) {
+                    }
+                }
+                ResultsPanel.Delivery panelDelivery = delivery == null ? null
+                        : new ResultsPanel.Delivery(delivery.status(), delivery.app());
+                return new Object[]{result.score(), result.correctCount(), null, panelDelivery};
             } catch (IllegalStateException alreadySubmitted) {
                 throw alreadySubmitted;
             } catch (Exception dbError) {
@@ -646,7 +656,7 @@ public final class AttemptFrame extends JFrame {
                     new com.kayde.quizrenderer.core.offline.UplinkService()
                             .saveOfflineAttempt(detail.row().id(), responses, quiz,
                                     java.time.Instant.now());
-                    return new Object[]{local.score(), local.correctCount(), "offline"};
+                    return new Object[]{local.score(), local.correctCount(), "offline", null};
                 } catch (Exception localError) {
                     throw dbError;
                 }
@@ -655,7 +665,8 @@ public final class AttemptFrame extends JFrame {
             double score = (Double) data[0];
             int correct = (Integer) data[1];
             String mode = (String) data[2];
-            showResults(score, correct, null, null, "offline".equals(mode));
+            ResultsPanel.Delivery delivery = (ResultsPanel.Delivery) data[3];
+            showResults(score, correct, delivery, null, "offline".equals(mode));
         }, err -> {
             // Offline fallback queue arrives in Phase 10; for now surface it.
             JOptionPane.showMessageDialog(this,

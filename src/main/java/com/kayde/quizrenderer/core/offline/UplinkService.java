@@ -72,20 +72,27 @@ public final class UplinkService {
     public record SyncStats(int synced, int failed) {}
 
     /** Push all unsynced offline attempts; re-scored before writing. */
-    public SyncStats syncPending(String userId) throws Exception {
+    public SyncStats syncPending(String userId,
+                                 com.kayde.quizrenderer.core.external.DeliveryService delivery) throws Exception {
         List<LocalStore.PendingAttempt> pending = store.unsyncedAttempts();
         int synced = 0;
         int failed = 0;
         AttemptDao attemptDao = new AttemptDao();
         QuizDao quizDao = new QuizDao();
-        for (LocalStore.PendingAttempt p : pending()) {
+        for (LocalStore.PendingAttempt p : pending) {
             try {
                 QuizDao.QuizDetail detail = quizDao.findDetail(p.quizId());
                 if (detail == null) throw new IllegalStateException("Quiz no longer exists");
                 QuizJson quiz = detail.quizJson();
                 var responses = LocalStore.parseResponses(p.responsesJson());
-                attemptDao.insertSynced(userId, p.quizId(), quiz, responses, p.submittedAt());
+                String attemptId = attemptDao.insertSynced(userId, p.quizId(), quiz, responses, p.submittedAt());
                 store.markSynced(p.localId());
+                if (delivery != null && detail.row().sourceApp() != null) {
+                    try {
+                        delivery.queueResultDelivery(attemptId);
+                    } catch (Exception ignored) {
+                    }
+                }
                 synced++;
             } catch (Exception e) {
                 failed++;
@@ -94,7 +101,7 @@ public final class UplinkService {
         return new SyncStats(synced, failed);
     }
 
-    private List<LocalStore.PendingAttempt> pending() throws Exception {
-        return store.unsyncedAttempts();
+    public SyncStats syncPending(String userId) throws Exception {
+        return syncPending(userId, null);
     }
 }
