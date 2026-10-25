@@ -72,10 +72,10 @@ public final class MainFrame extends JFrame {
         factories.put(View.UPLINK, () -> placeholder("Offline Uplink — Phase 10"));
         factories.put(View.GENERATOR, () -> placeholder("AI Generator — Phase 11"));
         factories.put(View.DOCS, () -> placeholder("Docs — Phase 11"));
-        factories.put(View.ADMIN, () -> placeholder("Admin: Users — Phase 9"));
-        factories.put(View.ADMIN_SUBJECTS, () -> placeholder("Admin: Subjects — Phase 9"));
-        factories.put(View.ADMIN_GROUPS, () -> placeholder("Admin: Groups — Phase 9"));
-        factories.put(View.ADMIN_ASSIGNMENTS, () -> placeholder("Admin: Assignments — Phase 9"));
+        factories.put(View.ADMIN, () -> new com.kayde.quizrenderer.ui.views.admin.UsersView(this, ctx));
+        factories.put(View.ADMIN_SUBJECTS, () -> new com.kayde.quizrenderer.ui.views.admin.SubjectsAdminView(this, ctx));
+        factories.put(View.ADMIN_GROUPS, () -> new com.kayde.quizrenderer.ui.views.admin.GroupsAdminView(this, ctx));
+        factories.put(View.ADMIN_ASSIGNMENTS, () -> new com.kayde.quizrenderer.ui.views.admin.AssignmentsAdminView(this, ctx));
     }
 
     private QuizDetailView detailView;
