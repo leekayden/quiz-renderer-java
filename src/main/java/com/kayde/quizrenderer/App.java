@@ -7,6 +7,7 @@ import com.kayde.quizrenderer.ui.LoginFrame;
 import com.kayde.quizrenderer.ui.MainFrame;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
 
+import javax.swing.JFrame;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.util.LinkedHashMap;
@@ -41,6 +42,11 @@ public final class App {
             runDaoSelfTest(config);
             return;
         }
+        if (args.length > 1 && "--shot".equals(args[0])) {
+            // Dev harness: --shot login | --shot main [fakeuser@example.com]
+            runScreenshot(config, args[1], args.length > 2 ? args[2] : null);
+            return;
+        }
 
         javax.swing.SwingUtilities.invokeLater(() -> {
             ThemeManager.applyFromConfig(config);
@@ -69,6 +75,56 @@ public final class App {
      * verification, then deletes every row it created.
      */
     /** Read-only smoke test of the browsing queries against the live DB. */
+    /**
+     * Dev harness: renders a window on the real display, captures it to
+     * build/shot-<target>.png with java.awt.Robot, exits. Used to visually
+     * verify layout without manual clicking.
+     */
+    private static void runScreenshot(AppConfig config, String target, String fakeUser)
+            throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            try {
+                ThemeManager.applyFromConfig(config);
+                AppContext ctx = AppContext.init(config);
+                if (config.isConfigured()) {
+                    Database.init(config);
+                }
+                JFrame frame;
+                if ("login".equals(target)) {
+                    frame = new LoginFrame(config, guest -> { });
+                } else if ("main".equals(target)) {
+                    if (fakeUser != null) {
+                        ctx.setUser(new com.kayde.quizrenderer.core.auth.SessionUser(
+                                "selftest-fake-user", fakeUser, fakeUser, "ADMIN"));
+                    }
+                    frame = new com.kayde.quizrenderer.ui.MainFrame(ctx);
+                } else {
+                    throw new IllegalArgumentException("unknown target " + target);
+                }
+                frame.setVisible(true);
+            } catch (Exception e) {
+                e.printStackTrace();
+                System.exit(1);
+            }
+        });
+        Thread.sleep(3000); // let async views load
+        java.awt.Robot robot = new java.awt.Robot();
+        java.awt.Window[] windows = java.awt.Window.getWindows();
+        for (java.awt.Window w : windows) {
+            if (w instanceof JFrame f && f.isShowing()) {
+                var img = robot.createScreenCapture(new java.awt.Rectangle(
+                        f.getX(), f.getY(), Math.max(f.getWidth(), 60), Math.max(f.getHeight(), 60)));
+                java.io.File out = new java.io.File("build/shot-" + target
+                        + (fakeUser != null ? "-user" : "") + ".png");
+                out.getAbsoluteFile().getParentFile().mkdirs();
+                javax.imageio.ImageIO.write(img, "png", out);
+                System.out.println("saved " + out.getAbsolutePath()
+                        + " window=" + f.getWidth() + "x" + f.getHeight());
+            }
+        }
+        System.exit(0);
+    }
+
     private static void runDaoSelfTest(AppConfig config) throws Exception {
         Database.init(config);
         var quizDao = new com.kayde.quizrenderer.core.db.QuizDao();

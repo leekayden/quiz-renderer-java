@@ -44,8 +44,7 @@ public final class LoginFrame extends JFrame {
     }
 
     private void buildUi() {
-        JPanel root = new JPanel(new MigLayout("fill, insets 24, wrap 1", "[grow]"));
-        root.setPreferredSize(new Dimension(430, 0));
+        JPanel root = new JPanel(new MigLayout("fill, insets 24, wrap 1", "[430!]"));
 
         JLabel title = Tasks.heading("Quiz Renderer", 20f);
         JLabel subtitle = Tasks.muted("Sign in to your account, or continue as a guest.");
