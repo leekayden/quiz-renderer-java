@@ -193,8 +193,8 @@ public final class AnswerEditors {
             JLabel rank = new JLabel((i + 1) + ".");
             rank.setFont(rank.getFont().deriveFont(Font.BOLD));
             JLabel label = new JLabel(opt.label());
-            JButton up = smallButton("▲");
-            JButton down = smallButton("▼");
+            JButton up = smallButton("Up");
+            JButton down = smallButton("Down");
             int idx = i;
             up.addActionListener(e -> {
                 if (idx > 0) {
@@ -226,8 +226,8 @@ public final class AnswerEditors {
             JLabel rank = new JLabel((i + 1) + ".");
             rank.setFont(rank.getFont().deriveFont(Font.BOLD));
             JLabel label = new JLabel(opt.label());
-            JButton up = smallButton("▲");
-            JButton down = smallButton("▼");
+            JButton up = smallButton("Up");
+            JButton down = smallButton("Down");
             int idx = i;
             up.addActionListener(e -> {
                 if (idx > 0) {

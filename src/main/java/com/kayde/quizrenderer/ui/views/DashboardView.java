@@ -108,7 +108,7 @@ public class DashboardView extends JPanel implements MainFrame.Refreshable {
                     boolean overdue = a.dueAt().isBefore(Instant.now());
                     boolean soon = !overdue
                             && a.dueAt().isBefore(Instant.now().plusSeconds(48 * 3600));
-                    JLabel due = new JLabel((overdue ? "⚠ " : "◷ Due ")
+                    JLabel due = new JLabel((overdue ? "Overdue: " : "Due ")
                             + SHORT_DATE.format(a.dueAt().atZone(ZoneId.systemDefault())));
                     if (overdue) due.setForeground(ThemeManager.danger());
                     else if (soon) due.setForeground(ThemeManager.warning());
@@ -198,7 +198,7 @@ public class DashboardView extends JPanel implements MainFrame.Refreshable {
             chips.setOpaque(false);
             for (AssignmentDao.UplinkRow u : uplinks) {
                 String quizId = u.quizId();
-                chips.add(Tasks.linkLike("⚡ " + u.title(), () -> frame.openQuizDetail(quizId)));
+                chips.add(Tasks.linkLike(u.title(), () -> frame.openQuizDetail(quizId)));
             }
             body.add(chips, "growx, wrap 10");
         }

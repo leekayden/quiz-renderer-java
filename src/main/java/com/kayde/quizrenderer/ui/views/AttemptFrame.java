@@ -321,14 +321,14 @@ public final class AttemptFrame extends JFrame {
         JLabel hint = Tasks.muted(" ");
         footer.add(hint, "growx");
         if (!allMode) {
-            JButton prev = new JButton("‹ Previous");
+            JButton prev = new JButton("< Previous");
             prev.setEnabled(index > 0);
             prev.addActionListener(e -> {
                 index--;
                 renderQuestion();
                 buildMain();
             });
-            JButton next = new JButton("Next ›");
+            JButton next = new JButton("Next >");
             boolean allAnswered = quiz.questions().stream()
                     .allMatch(q -> Answers.hasResponse(q, responses.get(q.id())));
             boolean isLast = index == quiz.questions().size() - 1;
@@ -379,7 +379,7 @@ public final class AttemptFrame extends JFrame {
                 + (timeRemaining != null ? " · " + (timeRemaining / 60) + " min time limit (starts when you begin)" : "")
                 + " · Notes stay available via the Notes button";
         card.add(Tasks.muted(meta), "wrap 10");
-        JButton start = new JButton("▶ Start Quiz");
+        JButton start = new JButton("Start Quiz");
         start.addActionListener(e -> {
             coverVisible = false;
             buildMain();
@@ -491,7 +491,7 @@ public final class AttemptFrame extends JFrame {
             Color tone = correct ? ThemeManager.success() : ThemeManager.danger();
             feedback.setBackground(ThemeManager.isDark() ? tone.darker().darker() : tone.brighter().brighter());
             feedback.setOpaque(true);
-            feedback.add(new JLabel(correct ? "✓ Correct" : "✕ Incorrect") {{
+            feedback.add(new JLabel(correct ? "Correct" : "Incorrect") {{
                 setForeground(tone);
                 setFont(getFont().deriveFont(Font.BOLD, 12f));
             }});

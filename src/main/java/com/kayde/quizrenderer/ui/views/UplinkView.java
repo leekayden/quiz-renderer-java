@@ -113,12 +113,14 @@ public class UplinkView extends JPanel implements MainFrame.Refreshable {
         }
         for (QuizDao.QuizRow q : quizzes.rows()) {
             boolean isUplinked = uplinkedIds.contains(q.id());
-            JPanel row = new JPanel(new MigLayout("fillx, insets 8 12", "[][grow]"));
+            JPanel row = new JPanel(new MigLayout("fillx, insets 8 12", "[grow]"));
             row.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0,
                     UIManager.getColor("Component.borderColor")));
-            row.add(new JLabel(isUplinked ? "✓" : "⚡") {{
-                setForeground(isUplinked ? ThemeManager.accent() : ThemeManager.mutedFg());
-            }});
+            if (isUplinked) {
+                Color accent = ThemeManager.accent();
+                row.setBackground(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 22));
+                row.setOpaque(true);
+            }
             JPanel info = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
             info.setOpaque(false);
             info.add(new JLabel(q.title()));

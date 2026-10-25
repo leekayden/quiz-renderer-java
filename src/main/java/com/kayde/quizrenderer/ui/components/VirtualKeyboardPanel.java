@@ -43,7 +43,7 @@ public final class VirtualKeyboardPanel extends JPanel {
         });
         top.add(langBox);
         top.add(draft, "growx");
-        JButton insert = new JButton("Insert ↵");
+        JButton insert = new JButton("Insert");
         insert.addActionListener(e -> insertNow());
         top.add(insert);
         add(top, "growx");

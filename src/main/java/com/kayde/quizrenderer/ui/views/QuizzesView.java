@@ -211,7 +211,7 @@ public class QuizzesView extends JPanel implements MainFrame.Refreshable {
         pager.removeAll();
         int totalPages = (int) Math.ceil(total / (double) PAGE_SIZE);
         if (totalPages > 1) {
-            JButton prev = new JButton("‹ Prev");
+            JButton prev = new JButton("< Prev");
             prev.setEnabled(page > 1);
             prev.addActionListener(e -> {
                 page--;
@@ -220,7 +220,7 @@ public class QuizzesView extends JPanel implements MainFrame.Refreshable {
             pager.add(prev);
             JLabel label = new JLabel("  Page " + page + " of " + totalPages + "  ");
             pager.add(label);
-            JButton next = new JButton("Next ›");
+            JButton next = new JButton("Next >");
             next.setEnabled(page < totalPages);
             next.addActionListener(e -> {
                 page++;

@@ -27,10 +27,10 @@ final class QuizCard extends JPanel {
 
         JPanel badges = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         badges.setOpaque(false);
-        if (external) badges.add(Badges.pill("⟐ " + quiz.sourceApp(), ThemeManager.accent()));
-        if (expired) badges.add(Badges.muted("▣ Archived"));
-        if (quiz.accessCode() != null) badges.add(Badges.pill("⚿ Code", ThemeManager.warning()));
-        badges.add(Badges.muted(quiz.isPublic() ? "◍ Public" : "◌ Private"));
+        if (external) badges.add(Badges.pill(quiz.sourceApp(), ThemeManager.accent()));
+        if (expired) badges.add(Badges.muted("Archived"));
+        if (quiz.accessCode() != null) badges.add(Badges.pill("Code", ThemeManager.warning()));
+        badges.add(Badges.muted(quiz.isPublic() ? "Public" : "Private"));
         add(badges, "growx");
 
         if (quiz.description() != null && !quiz.description().isBlank()) {

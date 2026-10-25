@@ -84,8 +84,8 @@ public final class ResultsPanel extends JPanel {
         if (delivery != null && delivery.app() != null) {
             boolean delivered = "DELIVERED".equals(delivery.status());
             card.add(note(delivered
-                            ? "✓ Result saved to " + appLabel(delivery.app()) + " — it counts toward your progress there."
-                            : "⚠ Couldn't reach " + appLabel(delivery.app())
+                            ? "Result saved to " + appLabel(delivery.app()) + " — it counts toward your progress there."
+                            : "Couldn't reach " + appLabel(delivery.app())
                             + " just now — your result will retry automatically.",
                     delivered ? ThemeManager.success() : ThemeManager.warning()),
                     "alignx center, wrap");
@@ -108,9 +108,10 @@ public final class ResultsPanel extends JPanel {
 
                 JPanel head = new JPanel(new MigLayout("insets 0", "[]8[grow]"));
                 head.setOpaque(false);
-                head.add(new JLabel(correct ? "●" : "✕") {{
-                    setForeground(tone);
-                }});
+                JPanel marker = new JPanel();
+                marker.setBackground(tone);
+                marker.setPreferredSize(new Dimension(10, 10));
+                head.add(marker);
                 MarkdownPane text = new MarkdownPane();
                 text.setFont(text.getFont().deriveFont(12f));
                 text.setMarkdown("Q" + i + " · " + q.text());

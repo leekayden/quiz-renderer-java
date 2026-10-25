@@ -85,13 +85,13 @@ public class QuizDetailView extends JPanel {
         badges.setOpaque(false);
         if (quiz.subjectName() != null) badges.add(Badges.muted(quiz.subjectName()));
         badges.add(Badges.muted(quiz.feedbackMode().toLowerCase() + " feedback"));
-        if (quiz.sourceApp() != null) badges.add(Badges.pill("⟐ " + quiz.sourceApp(), ThemeManager.accent()));
+        if (quiz.sourceApp() != null) badges.add(Badges.pill(quiz.sourceApp(), ThemeManager.accent()));
         badges.add(Badges.muted(expired
-                ? "▣ Archived — expired " + Expiry.formatDate(quiz.expiresAt())
-                : "◷ Expires " + Expiry.formatDate(quiz.expiresAt())));
-        badges.add(Badges.muted(quiz.isPublic() ? "◍ Public" : "◌ Private"));
+                ? "Archived — expired " + Expiry.formatDate(quiz.expiresAt())
+                : "Expires " + Expiry.formatDate(quiz.expiresAt())));
+        badges.add(Badges.muted(quiz.isPublic() ? "Public" : "Private"));
         if (quiz.accessCode() != null) {
-            badges.add(Badges.pill("⚿ Access code required", ThemeManager.warning()));
+            badges.add(Badges.pill("Access code required", ThemeManager.warning()));
             if (ctx.isLoggedIn() && ctx.user().isAdmin()) {
                 badges.add(Badges.pill(quiz.accessCode(), ThemeManager.warning()));
             }
@@ -109,13 +109,13 @@ public class QuizDetailView extends JPanel {
         // stats
         JPanel stats = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 0));
         stats.setOpaque(false);
-        stats.add(Badges.muted("▦ " + questionCount + " questions"));
-        stats.add(Badges.muted("◷ ~" + estimatedMinutes + " min"));
+        stats.add(Badges.muted(questionCount + " questions"));
+        stats.add(Badges.muted("~" + estimatedMinutes + " min"));
         if (quizJson.timeLimit() != null && quizJson.timeLimit() > 0) {
-            stats.add(Badges.muted("◷ " + (quizJson.timeLimit().intValue() / 60) + " min time limit"));
+            stats.add(Badges.muted((quizJson.timeLimit().intValue() / 60) + " min time limit"));
         }
         if (!quizJson.coverNotes().isEmpty()) {
-            stats.add(Badges.muted("✎ " + quizJson.coverNotes().size() + " cover notes"));
+            stats.add(Badges.muted(quizJson.coverNotes().size() + " cover notes"));
         }
         card.add(stats, "growx, gaptop 10");
 
@@ -125,7 +125,7 @@ public class QuizDetailView extends JPanel {
             groups.setOpaque(false);
             for (QuizDao.GroupRef g : detail.groups()) {
                 String label = g.parentName() != null ? g.parentName() + " / " + g.name() : g.name();
-                groups.add(Badges.muted("❏ " + label));
+                groups.add(Badges.muted(label));
             }
             card.add(groups, "growx, gaptop 8");
         }
@@ -160,7 +160,7 @@ public class QuizDetailView extends JPanel {
                 actions.add(Tasks.muted("Guest attempts are scored immediately and not saved."));
             } else {
                 boolean uplinked = state != null && state.uplinked();
-                JButton uplinkBtn = new JButton(uplinked ? "Uplinked ✓" : "Uplink (offline)");
+                JButton uplinkBtn = new JButton(uplinked ? "Uplinked" : "Uplink (offline)");
                 uplinkBtn.addActionListener(e -> Tasks.run("Uplink", () -> {
                     if (uplinked) {
                         new com.kayde.quizrenderer.core.offline.UplinkService()

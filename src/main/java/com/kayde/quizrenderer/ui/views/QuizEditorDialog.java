@@ -245,7 +245,7 @@ public final class QuizEditorDialog extends JDialog {
         lastValidation = QuizValidator.parseAndValidate(jsonArea.getText());
         if (lastValidation.ok()) {
             validationLabel.setForeground(ThemeManager.success());
-            validationLabel.setText("✓ JSON is valid");
+            validationLabel.setText("JSON is valid");
             // Auto-fill the title if empty (web behaviour).
             if (titleField.getText().isBlank()) {
                 try {

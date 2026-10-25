@@ -92,12 +92,17 @@ public final class App {
                 JFrame frame;
                 if ("login".equals(target)) {
                     frame = new LoginFrame(config, guest -> { });
-                } else if ("main".equals(target)) {
+                } else if (target.startsWith("main")) {
                     if (fakeUser != null) {
                         ctx.setUser(new com.kayde.quizrenderer.core.auth.SessionUser(
                                 "selftest-fake-user", fakeUser, fakeUser, "ADMIN"));
                     }
-                    frame = new com.kayde.quizrenderer.ui.MainFrame(ctx);
+                    var main = new com.kayde.quizrenderer.ui.MainFrame(ctx);
+                    if (target.contains(":")) {
+                        String view = target.substring(target.indexOf(':') + 1);
+                        main.showView(com.kayde.quizrenderer.ui.MainFrame.View.valueOf(view.toUpperCase()));
+                    }
+                    frame = main;
                 } else {
                     throw new IllegalArgumentException("unknown target " + target);
                 }
@@ -114,8 +119,8 @@ public final class App {
             if (w instanceof JFrame f && f.isShowing()) {
                 var img = robot.createScreenCapture(new java.awt.Rectangle(
                         f.getX(), f.getY(), Math.max(f.getWidth(), 60), Math.max(f.getHeight(), 60)));
-                java.io.File out = new java.io.File("build/shot-" + target
-                        + (fakeUser != null ? "-user" : "") + ".png");
+                java.io.File out = new java.io.File("build/shot-"
+                        + target.replace(':', '-') + (fakeUser != null ? "-user" : "") + ".png");
                 out.getAbsoluteFile().getParentFile().mkdirs();
                 javax.imageio.ImageIO.write(img, "png", out);
                 System.out.println("saved " + out.getAbsolutePath()

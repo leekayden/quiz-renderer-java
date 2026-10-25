@@ -68,7 +68,7 @@ public class AttemptReviewView extends JPanel {
         var attempt = bundle.attempt();
         var detail = bundle.quizDetail();
 
-        JButton back = Tasks.linkLike("‹ All attempts", () -> frame.showView(MainFrame.View.ATTEMPTS));
+        JButton back = Tasks.linkLike("< All attempts", () -> frame.showView(MainFrame.View.ATTEMPTS));
         body.add(back, "growx, wrap 4");
 
         QuizJson raw = detail.quizJson();

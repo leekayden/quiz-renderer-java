@@ -113,11 +113,11 @@ public class GeneratorView extends JPanel implements MainFrame.Refreshable {
         JPanel actions = new JPanel(new MigLayout("insets 0", "push[]8[]8[]8[]push"));
         JButton copy = new JButton("Copy prompt");
         copy.addActionListener(e -> copy());
-        JButton chatgpt = new JButton("Open in ChatGPT ↗");
+        JButton chatgpt = new JButton("Open in ChatGPT");
         chatgpt.addActionListener(e -> open(currentUrls == null ? null : currentUrls.chatgpt()));
-        JButton gemini = new JButton("Open in Gemini ↗");
+        JButton gemini = new JButton("Open in Gemini");
         gemini.addActionListener(e -> open(currentUrls == null ? null : currentUrls.gemini()));
-        JButton claude = new JButton("Open in Claude ↗");
+        JButton claude = new JButton("Open in Claude");
         claude.addActionListener(e -> open(currentUrls == null ? null : currentUrls.claude()));
         actions.add(copy);
         actions.add(chatgpt);

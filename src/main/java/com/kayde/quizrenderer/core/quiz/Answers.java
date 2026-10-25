@@ -113,11 +113,11 @@ public final class Answers {
             case Question.TYPE_SHORT_ANSWER -> String.valueOf(response);
             case Question.TYPE_ORDERING -> ((List<?>) response).stream()
                     .map(id -> labelOf(q.items(), String.valueOf(id)))
-                    .reduce((a, b) -> a + " → " + b).orElse("—");
+                    .reduce((a, b) -> a + " > " + b).orElse("—");
             case Question.TYPE_FILL_BLANK -> String.join(", ",
                     ((List<?>) response).stream().map(String::valueOf).toList());
             case Question.TYPE_MATCHING -> ((Map<?, ?>) response).entrySet().stream()
-                    .map(e -> labelOf(q.prompts(), String.valueOf(e.getKey())) + " → "
+                    .map(e -> labelOf(q.prompts(), String.valueOf(e.getKey())) + " = "
                             + labelOf(q.responses(), String.valueOf(e.getValue())))
                     .reduce((a, b) -> a + "; " + b).orElse("—");
             default -> "—";
