@@ -251,4 +251,56 @@ public final class AuthService {
             return new LoginResult(null, "Session creation failed: " + e.getMessage());
         }
     }
+
+    /**
+     * Consumes a one-time handoff token (the /handoff/&lt;token&gt; part of a
+     * source-app URL) directly in the shared DB: hash it, atomically claim it,
+     * then start a session for the linked shadow user.
+     */
+    public LoginResult loginWithHandoffToken(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            return new LoginResult(null, "Token is required");
+        }
+        String tokenHash = sha256Hex(rawToken.trim());
+        try (Connection c = Database.connection()) {
+            String identityUserId;
+            try (PreparedStatement find = c.prepareStatement("""
+                    SELECT h.id, h.userId, h.expiresAt, h.usedAt, i.userId AS identityUserId
+                    FROM HandoffToken h JOIN ExternalIdentity i ON i.id = h.identityId
+                    WHERE h.tokenHash = ?""")) {
+                find.setString(1, tokenHash);
+                try (ResultSet rs = find.executeQuery()) {
+                    if (!rs.next()) return new LoginResult(null, "Handoff link not found or already used");
+                    if (rs.getTimestamp("expiresAt").toInstant().isBefore(Instant.now())) {
+                        return new LoginResult(null, "Handoff link has expired");
+                    }
+                    if (rs.getTimestamp("usedAt") != null) {
+                        return new LoginResult(null, "Handoff link was already used");
+                    }
+                    identityUserId = rs.getString("identityUserId");
+                }
+            }
+            // Atomic claim — exactly one caller flips usedAt.
+            try (PreparedStatement claim = c.prepareStatement(
+                    "UPDATE HandoffToken SET usedAt = ? WHERE tokenHash = ? AND usedAt IS NULL")) {
+                claim.setTimestamp(1, Timestamp.from(Instant.now()));
+                claim.setString(2, tokenHash);
+                if (claim.executeUpdate() != 1) {
+                    return new LoginResult(null, "Handoff link was already used");
+                }
+            }
+            return loginAs(identityUserId);
+        } catch (Exception e) {
+            return new LoginResult(null, "Handoff login failed: " + e.getMessage());
+        }
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of().formatHex(md.digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
 }

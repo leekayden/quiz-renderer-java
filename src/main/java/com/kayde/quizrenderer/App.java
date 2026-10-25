@@ -2,6 +2,10 @@ package com.kayde.quizrenderer;
 
 import com.kayde.quizrenderer.core.config.AppConfig;
 import com.kayde.quizrenderer.core.db.Database;
+import com.kayde.quizrenderer.ui.AppContext;
+import com.kayde.quizrenderer.ui.LoginFrame;
+import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.ui.theme.ThemeManager;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -29,8 +33,96 @@ public final class App {
             runCheck(config);
             return;
         }
+        if (args.length > 0 && "--selftest-auth".equals(args[0])) {
+            runAuthSelfTest(config);
+            return;
+        }
 
-        javax.swing.SwingUtilities.invokeLater(() -> com.kayde.quizrenderer.ui.AppFrame.launch(config));
+        javax.swing.SwingUtilities.invokeLater(() -> {
+            ThemeManager.applyFromConfig(config);
+            AppContext ctx = AppContext.init(config);
+
+            if (config.isConfigured()) {
+                Database.init(config);
+            }
+            // First run with a sibling web repo: offer to import credentials.
+            if (config.isConfigured() || LoginFrame.offerEnvImport(config, null)) {
+                var restored = ctx.auth.tryRestoreSession();
+                if (restored.success()) {
+                    ctx.setUser(restored.user());
+                    MainFrame.launchAfterAuth(ctx, false);
+                    return;
+                }
+            }
+            // Not signed in (or DB unavailable): guest browsing still works.
+            new LoginFrame(config, guest -> MainFrame.launchAfterAuth(ctx, guest)).setVisible(true);
+        });
+    }
+
+    /**
+     * Headless auth integration test: registers a throwaway account, logs in
+     * with it, validates the session row, prints the stored hash for Node-side
+     * verification, then deletes every row it created.
+     */
+    private static void runAuthSelfTest(AppConfig config) throws Exception {
+        if (!config.isConfigured()) {
+            System.err.println("Config not configured");
+            System.exit(2);
+        }
+        Database.init(config);
+        var auth = new com.kayde.quizrenderer.core.auth.AuthService();
+        String email = "java-selftest-" + System.currentTimeMillis() + "@example.com";
+        String password = "SelfTest#2026";
+
+        var reg = auth.register("Java SelfTest", email, password);
+        System.out.println("register: " + (reg.success() ? "OK " + reg.user().id() : "FAIL " + reg.error()));
+        if (!reg.success()) System.exit(1);
+
+        // Grab the stored hash for Node-side verification (printed last).
+        String hash;
+        try (var c = Database.connection();
+             var st = c.prepareStatement("""
+                     SELECT a.password FROM Account a JOIN User u ON u.id = a.userId
+                     WHERE u.email = ?""")) {
+            st.setString(1, email);
+            var rs = st.executeQuery();
+            rs.next();
+            hash = rs.getString(1);
+        }
+
+        // New service instance = no shared state; proves stored credentials re-login.
+        var auth2 = new com.kayde.quizrenderer.core.auth.AuthService();
+        var login = auth2.login(email, password);
+        System.out.println("relogin: " + (login.success() ? "OK " + login.user().email() + " role=" + login.user().role() : "FAIL " + login.error()));
+
+        var badLogin = new com.kayde.quizrenderer.core.auth.AuthService().login(email, "wrong-password");
+        System.out.println("wrong-password-rejected: " + (!badLogin.success() ? "OK" : "FAIL"));
+
+        String token = java.util.prefs.Preferences.userNodeForPackage(
+                com.kayde.quizrenderer.core.auth.AuthService.class).get("sessionToken", null);
+        var sessionUser = new com.kayde.quizrenderer.core.auth.AuthService().validateSession(token);
+        System.out.println("session-validate: " + (sessionUser != null && sessionUser.email().equals(email) ? "OK" : "FAIL"));
+
+        // Cleanup: delete session rows, account, user (FK cascade handles the rest).
+        try (var c = Database.connection()) {
+            c.setAutoCommit(false);
+            try (var st = c.prepareStatement("DELETE FROM Session WHERE userId = (SELECT id FROM User WHERE email = ?)")) {
+                st.setString(1, email);
+                st.executeUpdate();
+            }
+            try (var st = c.prepareStatement("DELETE FROM User WHERE email = ?")) {
+                st.setString(1, email);
+                st.executeUpdate();
+            }
+            c.commit();
+            System.out.println("cleanup: OK");
+        }
+        java.util.prefs.Preferences.userNodeForPackage(
+                com.kayde.quizrenderer.core.auth.AuthService.class).remove("sessionToken");
+
+        // For Node-side verifyPassword() comparison against the real web code.
+        System.out.println("HASH_FOR_NODE=" + hash);
+        Database.shutdown();
     }
 
     private static void runCheck(AppConfig config) {
