@@ -19,8 +19,8 @@ public final class AppConfig {
             Path.of(System.getProperty("user.home"), ".quiz-renderer-java");
     public static final Path CONFIG_FILE = CONFIG_DIR.resolve("config.properties");
 
-    public static final String THEME_DEFAULT = "default";
-    public static final String THEME_RADAR = "radar";
+    public static final String THEME_LIGHT = "light";
+    public static final String THEME_DARK = "dark";
 
     private final Properties props;
     private final boolean freshInstall;
@@ -89,9 +89,9 @@ public final class AppConfig {
         return props.getProperty("externalApps", "{}");
     }
 
+    /** "light" or "dark"; anything else is treated as light. */
     public String theme() {
-        String t = get("theme", THEME_DEFAULT);
-        return THEME_RADAR.equals(t) ? THEME_RADAR : THEME_DEFAULT;
+        return THEME_DARK.equals(get("theme", THEME_LIGHT)) ? THEME_DARK : THEME_LIGHT;
     }
 
     public void setTheme(String theme) {

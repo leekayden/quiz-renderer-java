@@ -162,24 +162,11 @@ public final class MainFrame extends JFrame {
             }
         });
         viewMenu.add(refresh);
-
-        JMenu skinMenu = new JMenu("Skin");
-        JMenuItem defaultSkin = new JRadioButtonMenuItem("Default",
-                ThemeManager.currentSkin() == ThemeManager.Skin.DEFAULT);
-        JMenuItem radarSkin = new JRadioButtonMenuItem("VATSIM Radar",
-                ThemeManager.currentSkin() == ThemeManager.Skin.RADAR);
-        defaultSkin.addActionListener(e -> ThemeManager.setSkin(ThemeManager.Skin.DEFAULT, ctx.config));
-        radarSkin.addActionListener(e -> ThemeManager.setSkin(ThemeManager.Skin.RADAR, ctx.config));
-        ButtonGroup group = new ButtonGroup();
-        group.add(defaultSkin);
-        group.add(radarSkin);
-        skinMenu.add(defaultSkin);
-        skinMenu.add(radarSkin);
-
-        JMenuItem darkToggle = new JCheckBoxMenuItem("Dark mode (Default skin)");
-        darkToggle.addActionListener(e -> ThemeManager.toggleDefaultDark(ctx.config));
-        skinMenu.addSeparator();
-        skinMenu.add(darkToggle);
+        JCheckBoxMenuItem darkMode = new JCheckBoxMenuItem("Dark mode");
+        darkMode.setSelected(ThemeManager.isDark());
+        darkMode.addActionListener(e ->
+                ThemeManager.setDark(darkMode.isSelected(), ctx.config));
+        viewMenu.add(darkMode);
 
         JMenu account = new JMenu("Account");
         JMenuItem who = new JMenuItem();
@@ -195,7 +182,6 @@ public final class MainFrame extends JFrame {
 
         mb.add(fileMenu);
         mb.add(viewMenu);
-        mb.add(skinMenu);
         mb.add(account);
         setJMenuBar(mb);
     }

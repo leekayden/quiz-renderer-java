@@ -9,52 +9,33 @@ import javax.swing.*;
 import java.awt.*;
 
 /**
- * Skin management mirroring the web app's two skins. "default" maps to
- * FlatLaf Light/Dark (with a dark toggle); "radar" is the VATSIM skin.
- * The choice persists through AppConfig (web parity: localStorage key).
+ * Plain FlatLaf light/dark theming with a Swing-native feel. The choice
+ * persists through AppConfig (theme=light|dark).
  */
 public final class ThemeManager {
 
-    public enum Skin { DEFAULT, RADAR }
-
-    private static boolean defaultDark = false;
-    private static Skin skin = Skin.DEFAULT;
+    private static boolean dark = false;
 
     private ThemeManager() {}
 
     public static void applyFromConfig(AppConfig config) {
-        skin = AppConfig.THEME_RADAR.equals(config.theme()) ? Skin.RADAR : Skin.DEFAULT;
-        defaultDark = "true".equals(config.get("theme.dark", "false"));
+        dark = AppConfig.THEME_DARK.equals(config.theme());
         apply();
-    }
-
-    public static Skin currentSkin() {
-        return skin;
     }
 
     public static boolean isDark() {
-        return skin == Skin.RADAR || (skin == Skin.DEFAULT && defaultDark);
+        return dark;
     }
 
-    public static void setSkin(Skin newSkin, AppConfig config) {
-        skin = newSkin;
-        config.setTheme(newSkin == Skin.RADAR ? AppConfig.THEME_RADAR : AppConfig.THEME_DEFAULT);
-        config.persist();
-        apply();
-    }
-
-    public static void toggleDefaultDark(AppConfig config) {
-        defaultDark = !defaultDark;
-        config.set("theme.dark", String.valueOf(defaultDark));
+    public static void setDark(boolean value, AppConfig config) {
+        dark = value;
+        config.setTheme(value ? AppConfig.THEME_DARK : AppConfig.THEME_LIGHT);
         config.persist();
         apply();
     }
 
     private static void apply() {
-        FlatLaf laf = switch (skin) {
-            case RADAR -> new RadarTheme();
-            case DEFAULT -> defaultDark ? new FlatDarkLaf() : new FlatLightLaf();
-        };
+        FlatLaf laf = dark ? new FlatDarkLaf() : new FlatLightLaf();
         FlatLaf.setup(laf);
         // Re-paint open windows (FlatLaf handles updating UI delegates).
         for (Window w : Window.getWindows()) {
@@ -66,23 +47,20 @@ public final class ThemeManager {
         }
     }
 
-    /** Semantic colors derived from the current skin, for custom painting. */
+    /** Semantic colors for custom painting, derived from the current theme. */
     public static Color accent() {
-        return UIManager.getColor("Component.accentColor") != null
-                ? UIManager.getColor("Component.accentColor")
-                : new Color(0x3B6CEC);
+        Color c = UIManager.getColor("Component.accentColor");
+        return c != null ? c : new Color(0x3B6CEC);
     }
 
     public static Color success() {
-        return UIManager.getColor("Actions.Green") != null
-                ? UIManager.getColor("Actions.Green")
-                : new Color(0x16A34A);
+        Color c = UIManager.getColor("Actions.Green");
+        return c != null ? c : new Color(0x16A34A);
     }
 
     public static Color danger() {
-        return UIManager.getColor("Actions.Red") != null
-                ? UIManager.getColor("Actions.Red")
-                : new Color(0xDC2626);
+        Color c = UIManager.getColor("Actions.Red");
+        return c != null ? c : new Color(0xDC2626);
     }
 
     public static Color warning() {
@@ -95,7 +73,7 @@ public final class ThemeManager {
         return c != null ? c : Color.GRAY;
     }
 
-    /** Monospaced font for timers/scores — part of the Radar HUD feel. */
+    /** Monospaced font for timers/scores. */
     public static Font mono(Font base, float size) {
         return new Font(Font.MONOSPACED, base.getStyle(), Math.round(size));
     }

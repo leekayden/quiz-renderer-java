@@ -96,10 +96,22 @@ public final class DesktopOAuth {
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                     .build();
-            HttpResponse<String> response = HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(15))
-                    .build()
-                    .send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response;
+            try {
+                response = HttpClient.newBuilder()
+                        .connectTimeout(Duration.ofSeconds(10))
+                        .build()
+                        .send(request, HttpResponse.BodyHandlers.ofString());
+            } catch (java.net.ConnectException | java.net.http.HttpConnectTimeoutException
+                     | java.net.UnknownHostException unreachable) {
+                return new Result(null, "Could not reach the web app at "
+                        + config.webBaseUrl() + ".\n\nGoogle sign-in needs the deployed Quiz "
+                        + "Renderer web app:\n"
+                        + "  1. Start it locally (cd quiz-renderer && yarn dev), or set web.baseUrl "
+                        + "in ~/.quiz-renderer-java/config.properties to its deployed URL\n"
+                        + "  2. Deploy the web repo's desktop-oauth-bridge branch\n\n"
+                        + "Email/password sign-in works regardless.");
+            }
             if (response.statusCode() >= 300) {
                 return new Result(null, "The web app rejected the sign-in request (HTTP "
                         + response.statusCode() + "). Is the companion route deployed?");

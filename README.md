@@ -69,7 +69,8 @@ java -jar build/libs/quiz-renderer-java-*-all.jar
 - **Webhooks**: signed `attempt.submitted` deliveries to source apps
   (HMAC-SHA256 over `timestamp.body`, retry with backoff, FAILED at 10
   attempts, batch retry) — identical scheme to the web app.
-- **Skins**: Default (FlatLaf light/dark) and the VATSIM Radar dark skin.
+- **Theme**: FlatLaf light and dark modes (View → Dark mode), plain
+  Swing-native feel.
 
 ## Shared-database contract
 
@@ -101,7 +102,7 @@ claims atomically. Merge/deploy that branch to enable the button.
 | `db.host/port/name/user/password` | shared MySQL connection |
 | `web.baseUrl` | deployed web app (OAuth bridge, return links) |
 | `externalApps` | JSON like the web's `EXTERNAL_APPS` (webhook secrets) |
-| `theme` | `default` or `radar` |
+| `theme` | `light` or `dark` |
 | `oauth.loopbackPort` | desktop OAuth callback port (default 43110) |
 
 Local state (offline store) lives next to the config as an H2 database.

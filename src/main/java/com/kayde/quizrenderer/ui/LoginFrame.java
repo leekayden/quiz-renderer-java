@@ -111,7 +111,13 @@ public final class LoginFrame extends JFrame {
                             listener.onAuthenticated(false);
                             dispose();
                         } else {
-                            setStatus(result.error(), true);
+                            if (result.error() != null && result.error().contains("\n")) {
+                                JOptionPane.showMessageDialog(LoginFrame.this, result.error(),
+                                        "Google sign-in", JOptionPane.WARNING_MESSAGE);
+                                setStatus("Google sign-in unavailable — see dialog.", true);
+                            } else {
+                                setStatus(result.error(), true);
+                            }
                         }
                     },
                     err -> {
