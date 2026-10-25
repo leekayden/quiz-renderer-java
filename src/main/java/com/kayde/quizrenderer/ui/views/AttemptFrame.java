@@ -632,14 +632,30 @@ public final class AttemptFrame extends JFrame {
             if (guest) {
                 return new Object[]{local.score(), local.correctCount(), null};
             }
-            AttemptDao.SubmitResult result = attemptDao.submit(
-                    ctx.user().id(), attemptId, quiz, responses);
-            // Webhook delivery for external quizzes is wired in Phase 12.
-            return new Object[]{result.score(), result.correctCount(), null};
+            try {
+                AttemptDao.SubmitResult result = attemptDao.submit(
+                        ctx.user().id(), attemptId, quiz, responses);
+                // Webhook delivery for external quizzes is wired in Phase 12.
+                return new Object[]{result.score(), result.correctCount(), null};
+            } catch (IllegalStateException alreadySubmitted) {
+                throw alreadySubmitted;
+            } catch (Exception dbError) {
+                // Connection lost: queue the attempt offline like the web app's
+                // IndexedDB fallback; it syncs as SYNCED_FROM_OFFLINE later.
+                try {
+                    new com.kayde.quizrenderer.core.offline.UplinkService()
+                            .saveOfflineAttempt(detail.row().id(), responses, quiz,
+                                    java.time.Instant.now());
+                    return new Object[]{local.score(), local.correctCount(), "offline"};
+                } catch (Exception localError) {
+                    throw dbError;
+                }
+            }
         }, data -> {
             double score = (Double) data[0];
             int correct = (Integer) data[1];
-            showResults(score, correct, null, null);
+            String mode = (String) data[2];
+            showResults(score, correct, null, null, "offline".equals(mode));
         }, err -> {
             // Offline fallback queue arrives in Phase 10; for now surface it.
             JOptionPane.showMessageDialog(this,
@@ -653,10 +669,10 @@ public final class AttemptFrame extends JFrame {
     }
 
     private void showResults(double score, int correctCount,
-                             ResultsPanel.Delivery delivery, String returnHref) {
+                             ResultsPanel.Delivery delivery, String returnHref, boolean offline) {
         JPanel wrap = new JPanel(new MigLayout("fill, insets 16", "[grow]"));
         JScrollPane scroll = new JScrollPane(new ResultsPanel(
-                quiz, detail.row().id(), responses, score, correctCount, guest, false,
+                quiz, detail.row().id(), responses, score, correctCount, guest, offline,
                 delivery, returnHref, "Retake Quiz",
                 this::retake,
                 () -> {

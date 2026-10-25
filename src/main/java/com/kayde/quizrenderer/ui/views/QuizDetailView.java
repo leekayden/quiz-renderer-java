@@ -159,10 +159,20 @@ public class QuizDetailView extends JPanel {
             if (!ctx.isLoggedIn()) {
                 actions.add(Tasks.muted("Guest attempts are scored immediately and not saved."));
             } else {
-                JButton uplink = new JButton(state != null && state.uplinked() ? "Uplinked ✓" : "Uplink (offline)");
-                uplink.setEnabled(false);
-                uplink.setToolTipText("Offline uplink arrives in Phase 10");
-                actions.add(uplink);
+                boolean uplinked = state != null && state.uplinked();
+                JButton uplinkBtn = new JButton(uplinked ? "Uplinked ✓" : "Uplink (offline)");
+                uplinkBtn.addActionListener(e -> Tasks.run("Uplink", () -> {
+                    if (uplinked) {
+                        new com.kayde.quizrenderer.core.offline.UplinkService()
+                                .removeUplink(ctx.user().id(), quiz.id());
+                    } else {
+                        new com.kayde.quizrenderer.core.offline.UplinkService()
+                                .uplink(ctx.user().id(), quiz.id());
+                    }
+                    return true;
+                }, ok -> load(quiz.id()),
+                        err -> JOptionPane.showMessageDialog(this, err.getMessage())));
+                actions.add(uplinkBtn);
             }
         }
         if (ctx.isLoggedIn() && !expired) {

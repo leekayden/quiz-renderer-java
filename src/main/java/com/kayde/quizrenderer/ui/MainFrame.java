@@ -69,7 +69,7 @@ public final class MainFrame extends JFrame {
         factories.put(View.ATTEMPTS, () -> new com.kayde.quizrenderer.ui.views.AttemptsView(this, ctx));
         factories.put(View.SUBJECTS, () -> new com.kayde.quizrenderer.ui.views.SubjectsView(this, ctx));
         factories.put(View.GROUPS, () -> new com.kayde.quizrenderer.ui.views.GroupsView(this, ctx));
-        factories.put(View.UPLINK, () -> placeholder("Offline Uplink — Phase 10"));
+        factories.put(View.UPLINK, () -> new com.kayde.quizrenderer.ui.views.UplinkView(this, ctx));
         factories.put(View.GENERATOR, () -> placeholder("AI Generator — Phase 11"));
         factories.put(View.DOCS, () -> placeholder("Docs — Phase 11"));
         factories.put(View.ADMIN, () -> new com.kayde.quizrenderer.ui.views.admin.UsersView(this, ctx));
