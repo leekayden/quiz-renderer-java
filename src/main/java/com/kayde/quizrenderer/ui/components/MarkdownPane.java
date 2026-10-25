@@ -41,6 +41,24 @@ public final class MarkdownPane extends JEditorPane {
         putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
         setBorder(BorderFactory.createEmptyBorder());
         setOpaque(false);
+        styleKit();
+    }
+
+    /**
+     * Swing's HTML engine ignores &lt;style&gt; blocks (they render as body
+     * text!), so the element rules go onto the editor kit's style sheet.
+     * Body text inherits the component font/foreground via
+     * HONOR_DISPLAY_PROPERTIES.
+     */
+    private void styleKit() {
+        if (getEditorKit() instanceof javax.swing.text.html.HTMLEditorKit kit) {
+            var sheet = kit.getStyleSheet();
+            sheet.addRule("body {margin:0}");
+            sheet.addRule("code {font-family:monospace}");
+            sheet.addRule("pre {font-family:monospace; margin:4px 0}");
+            sheet.addRule("blockquote {margin-left:12px; margin-right:4px}");
+            sheet.addRule("a {color:" + hex(accent()) + "}");
+        }
     }
 
     public void setMarkdown(String markdown) {
@@ -61,21 +79,7 @@ public final class MarkdownPane extends JEditorPane {
             last = m.end();
         }
         html.append(mdToHtml(markdown.substring(last)));
-
-        Color fg = getForeground();
-        Color muted = new Color(fg.getRed(), fg.getGreen(), fg.getBlue(), 200);
-        return "<html><body style='font-family:" + getFont().getFamily()
-                + "; font-size:" + getFont().getSize()
-                + "pt; color:" + hex(fg)
-                + "; margin:0'>"
-                + "<style>code{background:#88888833; padding:1px 3px; border-radius:3px}"
-                + "pre{background:#88888822; padding:6px; border-radius:4px}"
-                + "blockquote{border-left:3px solid #88888866; margin:4px 0; padding-left:8px; color:"
-                + hex(muted) + "}"
-                + "table{border-collapse:collapse} th,td{border:1px solid #88888855; padding:3px 8px}"
-                + "th{background:#88888822} a{color:" + hex(accent()) + "}"
-                + ".muted{color:" + hex(muted) + "}</style>"
-                + html + "</body></html>";
+        return "<html><body>" + html + "</body></html>";
     }
 
     /**
@@ -132,9 +136,8 @@ public final class MarkdownPane extends JEditorPane {
             ImageIO.write(img, "png", png);
 
             return "<img src='file:/" + png.getAbsolutePath().replace('\\', '/')
-                    + "' width='" + w + "' height='" + h
-                    + "' style='vertical-align:" + (display ? "middle" : "text-bottom") + ";'"
-                    + (display ? " vspace='3'" : "") + ">";
+                    + "' width='" + w + "' height='" + h + "'"
+                    + (display ? " align='middle' vspace='3'" : " align='bottom'") + ">";
         } catch (Exception e) {
             return null;
         }

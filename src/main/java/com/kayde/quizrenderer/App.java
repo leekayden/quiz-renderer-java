@@ -107,6 +107,17 @@ public final class App {
                         if (!page.rows().isEmpty()) {
                             main.openQuizDetail(page.rows().get(0).id());
                         }
+                    } else if (target.startsWith("main:attempt")) {
+                        // attempt window as guest (no DB writes) on the first active quiz
+                        ctx.setGuest(true);
+                        var page = new com.kayde.quizrenderer.core.db.QuizDao().page(
+                                new com.kayde.quizrenderer.core.db.QuizDao.Filters(
+                                        null, null, null, com.kayde.quizrenderer.core.db.QuizDao.Status.ACTIVE,
+                                        1, 1, false));
+                        if (!page.rows().isEmpty()) {
+                            com.kayde.quizrenderer.ui.views.AttemptFrame.open(
+                                    main, ctx, page.rows().get(0).id(), null);
+                        }
                     } else if (target.contains(":")) {
                         String view = target.substring(target.indexOf(':') + 1);
                         main.showView(com.kayde.quizrenderer.ui.MainFrame.View.valueOf(view.toUpperCase()));
@@ -123,13 +134,24 @@ public final class App {
         });
         Thread.sleep(3000); // let async views load
         java.awt.Robot robot = new java.awt.Robot();
+        int windowIdx = 0;
         java.awt.Window[] windows = java.awt.Window.getWindows();
         for (java.awt.Window w : windows) {
             if (w instanceof JFrame f && f.isShowing()) {
+                // Raise the window so the capture isn't whatever happens to overlap it.
+                final JFrame frame = f;
+                javax.swing.SwingUtilities.invokeAndWait(() -> {
+                    frame.toFront();
+                    frame.requestFocus();
+                });
+                Thread.sleep(600);
                 var img = robot.createScreenCapture(new java.awt.Rectangle(
                         f.getX(), f.getY(), Math.max(f.getWidth(), 60), Math.max(f.getHeight(), 60)));
                 java.io.File out = new java.io.File("build/shot-"
-                        + target.replace(':', '-') + (fakeUser != null ? "-user" : "") + ".png");
+                        + target.replace(':', '-')
+                        + (windowIdx > 0 ? "-w" + windowIdx : "")
+                        + (fakeUser != null ? "-user" : "") + ".png");
+                windowIdx++;
                 out.getAbsoluteFile().getParentFile().mkdirs();
                 javax.imageio.ImageIO.write(img, "png", out);
                 System.out.println("saved " + out.getAbsolutePath()
