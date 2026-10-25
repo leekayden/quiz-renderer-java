@@ -63,8 +63,9 @@ public class QuizzesView extends JPanel implements MainFrame.Refreshable {
         JPanel header = new JPanel(new MigLayout("insets 0, wrap 1", "[grow][]"));
         header.add(Tasks.heading("Quizzes", 18f), "alignx left, split 2");
         JButton newQuiz = new JButton("New Quiz");
-        newQuiz.setToolTipText("Quiz authoring arrives in Phase 8");
-        newQuiz.setEnabled(false);
+        newQuiz.setEnabled(ctx.isLoggedIn());
+        newQuiz.addActionListener(e ->
+                QuizEditorDialog.openNew(frame, ctx, id -> frame.openQuizDetail(id)));
         header.add(newQuiz, "aligny top, gapleft push, wrap");
         header.add(subtitle, "wrap 8");
 

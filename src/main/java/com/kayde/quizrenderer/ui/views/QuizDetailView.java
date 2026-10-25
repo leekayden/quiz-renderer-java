@@ -167,8 +167,8 @@ public class QuizDetailView extends JPanel {
         }
         if (ctx.isLoggedIn() && !expired) {
             JButton edit = new JButton("Edit quiz");
-            edit.setEnabled(false);
-            edit.setToolTipText("Quiz editing arrives in Phase 8");
+            edit.addActionListener(e ->
+                    QuizEditorDialog.openEdit(frame, ctx, detail, id -> load(id)));
             actions.add(edit);
         }
         if (ctx.isLoggedIn()) {
