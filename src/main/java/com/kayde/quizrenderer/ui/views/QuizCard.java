@@ -34,8 +34,9 @@ final class QuizCard extends JPanel {
         add(badges, "growx");
 
         if (quiz.description() != null && !quiz.description().isBlank()) {
-            JLabel desc = new JLabel("<html>" + escape(quiz.description())
-                    + (quiz.description().length() > 140 ? "…" : "") + "</html>");
+            String plain = com.kayde.quizrenderer.ui.components.MarkdownPane.plainText(quiz.description());
+            if (plain.length() > 140) plain = plain.substring(0, 140) + "…";
+            JLabel desc = new JLabel("<html>" + escape(plain) + "</html>");
             desc.setFont(desc.getFont().deriveFont(11f));
             desc.setForeground(ThemeManager.mutedFg());
             add(desc, "growx, gapbottom 4");

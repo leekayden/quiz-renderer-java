@@ -78,6 +78,30 @@ public final class MarkdownPane extends JEditorPane {
                 + html + "</body></html>";
     }
 
+    /**
+     * One-line plain-text rendering of markdown (for previews and cards):
+     * math collapses to [math], markdown syntax is stripped, whitespace
+     * normalized. Whitespace is normalized FIRST so multi-line $$…$$
+     * blocks match.
+     */
+    public static String plainText(String markdown) {
+        if (markdown == null || markdown.isBlank()) return "";
+        String s = markdown.replaceAll("\\s+", " ").trim();
+        s = s.replaceAll("\\$\\$.*?\\$\\$", " [math] ");
+        s = s.replaceAll("\\$[^$]+?\\$", " [math] ");
+        s = s.replaceAll("!\\[[^\\]]*]\\([^)]*\\)", "");          // images
+        s = s.replaceAll("\\[([^\\]]*)]\\([^)]*\\)", "$1");       // links → text
+        s = s.replaceAll("`{3}[^`]*`{3}", " [code] ");           // fenced code
+        s = s.replaceAll("`([^`]*)`", "$1");                      // inline code
+        s = s.replaceAll("#{1,6}\\s*", "");                        // heading marks
+        s = s.replaceAll("[-:]{3,}", " ");                        // table separators
+        s = s.replaceAll("\\|", " ");                              // table pipes
+        s = s.replaceAll("[*_]{1,3}", "");                        // bold/italic markers
+        s = s.replaceAll(">\\s?", "");                             // blockquote marks
+        s = s.replaceAll("\\s{2,}", " ").trim();
+        return s;
+    }
+
     private static String mdToHtml(String md) {
         if (md.isBlank()) return "";
         Node doc = PARSER.parse(md);

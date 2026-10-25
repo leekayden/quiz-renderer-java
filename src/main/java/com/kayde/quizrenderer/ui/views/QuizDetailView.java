@@ -9,6 +9,7 @@ import com.kayde.quizrenderer.ui.AppContext;
 import com.kayde.quizrenderer.ui.AttemptFlow;
 import com.kayde.quizrenderer.ui.MainFrame;
 import com.kayde.quizrenderer.ui.components.Badges;
+import com.kayde.quizrenderer.ui.components.MarkdownPane;
 import com.kayde.quizrenderer.ui.components.Tasks;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
 import net.miginfocom.swing.MigLayout;
@@ -101,8 +102,9 @@ public class QuizDetailView extends JPanel {
         JLabel title = Tasks.heading(quiz.title(), 20f);
         card.add(title, "growx, gaptop 4");
         if (quiz.description() != null && !quiz.description().isBlank()) {
-            JLabel desc = new JLabel("<html>" + quiz.description() + "</html>");
-            desc.setForeground(ThemeManager.mutedFg());
+            MarkdownPane desc = new MarkdownPane();
+            desc.setFont(desc.getFont().deriveFont(12f));
+            desc.setMarkdown(quiz.description());
             card.add(desc, "growx");
         }
 
@@ -223,9 +225,8 @@ public class QuizDetailView extends JPanel {
     }
 
     private static String previewText(String text) {
-        String stripped = text.replaceAll("\\$\\$.*?\\$\\$", "[math]").replaceAll("\\$.*?\\$", "[math]");
-        stripped = stripped.replaceAll("\\s+", " ");
-        return stripped.length() > 80 ? stripped.substring(0, 80) + "…" : stripped;
+        String plain = com.kayde.quizrenderer.ui.components.MarkdownPane.plainText(text);
+        return plain.length() > 100 ? plain.substring(0, 100) + "…" : plain;
     }
 
     private void restoreDialog(String quizId) {
