@@ -8,6 +8,7 @@ import com.kayde.quizrenderer.ui.MainFrame;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
 
 import javax.swing.JFrame;
+import java.awt.Container;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.util.LinkedHashMap;
@@ -108,7 +109,8 @@ public final class App {
                             main.openQuizDetail(page.rows().get(0).id());
                         }
                     } else if (target.startsWith("main:attempt")) {
-                        // attempt window as guest (no DB writes) on the first active quiz
+                        // attempt window as guest (no DB writes); "attempt2" opens at Q2
+                        // to reproduce the navigation scenario without any choice made
                         ctx.setGuest(true);
                         var page = new com.kayde.quizrenderer.core.db.QuizDao().page(
                                 new com.kayde.quizrenderer.core.db.QuizDao.Filters(
@@ -116,7 +118,8 @@ public final class App {
                                         1, 1, false));
                         if (!page.rows().isEmpty()) {
                             com.kayde.quizrenderer.ui.views.AttemptFrame.open(
-                                    main, ctx, page.rows().get(0).id(), null);
+                                    main, ctx, page.rows().get(0).id(), null,
+                                    target.endsWith("2") ? 1 : 0);
                         }
                     } else if (target.contains(":")) {
                         String view = target.substring(target.indexOf(':') + 1);
@@ -133,20 +136,18 @@ public final class App {
             }
         });
         Thread.sleep(3000); // let async views load
-        java.awt.Robot robot = new java.awt.Robot();
+        // Paint the content pane directly into a BufferedImage — immune to
+        // other windows overlapping or stealing focus during capture.
         int windowIdx = 0;
         java.awt.Window[] windows = java.awt.Window.getWindows();
         for (java.awt.Window w : windows) {
             if (w instanceof JFrame f && f.isShowing()) {
-                // Raise the window so the capture isn't whatever happens to overlap it.
-                final JFrame frame = f;
-                javax.swing.SwingUtilities.invokeAndWait(() -> {
-                    frame.toFront();
-                    frame.requestFocus();
-                });
-                Thread.sleep(600);
-                var img = robot.createScreenCapture(new java.awt.Rectangle(
-                        f.getX(), f.getY(), Math.max(f.getWidth(), 60), Math.max(f.getHeight(), 60)));
+                Container content = f.getContentPane();
+                var img = new java.awt.image.BufferedImage(
+                        Math.max(content.getWidth(), 60),
+                        Math.max(content.getHeight(), 60),
+                        java.awt.image.BufferedImage.TYPE_INT_RGB);
+                content.printAll(img.createGraphics());
                 java.io.File out = new java.io.File("build/shot-"
                         + target.replace(':', '-')
                         + (windowIdx > 0 ? "-w" + windowIdx : "")

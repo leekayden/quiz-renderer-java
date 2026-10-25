@@ -19,7 +19,6 @@ import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.*;
 import java.util.*;
 import java.util.List;
 
@@ -29,6 +28,11 @@ import java.util.List;
  * starts after the cover is dismissed, paginated / all-questions modes,
  * progress pills, per-question Check Answer with feedback lock, notes
  * recall, submit with re-scoring, results + review, retake.
+ *
+ * <p>Layout is a stable skeleton: the header, progress bar and question
+ * sidebar are built once per attempt and updated in place; only the question
+ * card(s) swap underneath. Nothing above the question area is ever
+ * re-created during navigation, so it cannot flicker or vanish.
  */
 public final class AttemptFrame extends JFrame {
 
@@ -38,10 +42,10 @@ public final class AttemptFrame extends JFrame {
     private final AttemptDao attemptDao = new AttemptDao();
 
     private QuizDao.QuizDetail detail;
-    private QuizJson quiz;             // processed: shuffled, title, feedbackMode
+    private QuizJson quiz;
     private String attemptId;          // "guest-…" for guests
     private boolean guest;
-    private boolean resuming;
+    private int startIndex;            // open directly at a question (harness)
 
     private final Map<String, Object> responses = new LinkedHashMap<>();
     private final Set<String> graded = new HashSet<>();
@@ -56,23 +60,40 @@ public final class AttemptFrame extends JFrame {
 
     private final CardLayout cards = new CardLayout();
     private final JPanel root = new JPanel(cards);
+
+    // Stable skeleton — created once per attempt, updated in place afterwards.
+    private JLabel headerTitle;
     private final JLabel timerLabel = new JLabel(" ");
-    private final JPanel pillsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));
-    private final JProgressBar progress = new JProgressBar();
+    private JPanel notesPanel;
     private final JLabel progressLabel = new JLabel(" ");
-    private final JPanel questionHolder = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
+    private final JProgressBar progressBar = new JProgressBar();
+    private final JLabel sidebarTitle = new JLabel(" ");
+    private final JPanel sidebarList = new JPanel();
+    private JPanel questionHolder;
+    private final List<JPanel> allHolders = new ArrayList<>();
+    private JPanel allHolder;
+    private JScrollPane centerScroll;
+    private final JButton prevBtn = new JButton("< Previous");
+    private final JButton nextBtn = new JButton("Next >");
+    private final JButton checkAllBtn = new JButton("Check All Answers");
 
     private AttemptFrame(MainFrame owner, AppContext ctx) {
         this.owner = owner;
         this.ctx = ctx;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setSize(920, 760);
+        setSize(980, 780);
         setLocationRelativeTo(owner);
         setContentPane(root);
     }
 
     public static void open(MainFrame frame, AppContext ctx, String quizId, String attemptId) {
+        open(frame, ctx, quizId, attemptId, 0);
+    }
+
+    public static void open(MainFrame frame, AppContext ctx, String quizId,
+                            String attemptId, int startIndex) {
         AttemptFrame f = new AttemptFrame(frame, ctx);
+        f.startIndex = startIndex;
         f.boot(quizId, attemptId);
     }
 
@@ -176,7 +197,7 @@ public final class AttemptFrame extends JFrame {
             return attemptDao.create(ctx.user().id(), detail.row().id());
         }, attempt -> {
             attemptId = attempt.id();
-            resuming = !guest && !attempt.responses().isEmpty();
+            boolean resuming = !guest && !attempt.responses().isEmpty();
             responses.putAll(attempt.responses());
 
             QuizJson raw = detail.quizJson();
@@ -193,160 +214,430 @@ public final class AttemptFrame extends JFrame {
             setTitle(quiz.title() + " · Attempt");
             timeRemaining = (quiz.timeLimit() != null && quiz.timeLimit() > 0)
                     ? quiz.timeLimit().intValue() : null;
+            index = Math.max(0, Math.min(startIndex, questions.size() - 1));
 
             coverVisible = quiz.coverNotes() != null && !quiz.coverNotes().isEmpty()
-                    && !(resuming && !responses.isEmpty());
-            buildMain();
+                    && !(resuming && !responses.isEmpty())
+                    && startIndex == 0;
+            if (coverVisible) {
+                buildCover();
+            } else {
+                buildMain();
+            }
         }, err -> showInfo("Could not start attempt: " + err.getMessage()));
     }
 
-    // ── main UI ──────────────────────────────────────────────────────────
+    // ── stable main skeleton ─────────────────────────────────────────────
 
     private void buildMain() {
-        if (coverVisible) {
-            buildCover();
-            return;
-        }
-        JPanel main = new JPanel(new MigLayout("fill, insets 16, wrap 1", "[grow]", "[][][grow][]"));
-        main.add(buildHeader(), "growx");
-        main.add(buildPills(), "growx, gaptop 8");
+        headerTitle = Tasks.heading(quiz.title(), 16f);
 
-        JScrollPane scroll = new JScrollPane(allMode ? buildAllQuestions() : buildPaginated());
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.getVerticalScrollBar().setUnitIncrement(24);
-        main.add(scroll, "grow, pushy, gaptop 8");
-        main.add(buildFooter(), "growx");
-        swap(main, "main");
-        renderQuestion();
-        startTimer();
-    }
-
-    private JComponent buildHeader() {
-        JPanel header = new JPanel(new MigLayout("fillx, insets 0", "[grow][]"));
-        header.add(Tasks.heading(quiz.title(), 16f), "growx, wrap");
-
-        JPanel right = new JPanel(new MigLayout("insets 0, wrap", "[]"));
-        timerLabel.setFont(ThemeManager.mono(timerLabel.getFont(), 14f));
-        timerLabel.setVisible(timeRemaining != null);
-        right.add(timerLabel, "alignx right");
-
-        JPanel buttons = new JPanel(new MigLayout("insets 0", "[][]"));
-        if (quiz.coverNotes() != null && !quiz.coverNotes().isEmpty()) {
-            JToggleButton notes = new JToggleButton("Notes");
-            notes.addActionListener(e -> {
-                notesOpen = notes.isSelected();
-                buildMain();
-            });
-            if (notesOpen) notes.setSelected(true);
-            buttons.add(notes);
-        }
-        JToggleButton paginated = new JToggleButton("Paginated");
-        JToggleButton all = new JToggleButton("All questions");
+        // mode + submit buttons
+        JToggleButton paginatedBtn = new JToggleButton("Paginated");
+        JToggleButton allBtn = new JToggleButton("All questions");
         ButtonGroup modes = new ButtonGroup();
-        modes.add(paginated);
-        modes.add(all);
-        (allMode ? all : paginated).setSelected(true);
-        paginated.addActionListener(e -> {
-            allMode = false;
-            buildMain();
-        });
-        all.addActionListener(e -> {
-            allMode = true;
-            buildMain();
-        });
-        buttons.add(paginated);
-        buttons.add(all);
-        JButton submit = new JButton("Submit");
-        submit.addActionListener(e -> handleSubmit());
-        buttons.add(submit);
-        right.add(buttons, "alignx right");
-        header.add(right, "flowy, aligny top");
+        modes.add(paginatedBtn);
+        modes.add(allBtn);
+        (allMode ? allBtn : paginatedBtn).setSelected(true);
+        paginatedBtn.addActionListener(e -> setAllMode(false));
+        allBtn.addActionListener(e -> setAllMode(true));
+        JButton submitBtn = new JButton("Submit");
+        submitBtn.addActionListener(e -> handleSubmit());
 
-        if (notesOpen && quiz.coverNotes() != null) {
-            JPanel notesPanel = new JPanel(new MigLayout("fillx, wrap 1, insets 8", "[grow]"));
-            notesPanel.setBorder(BorderFactory.createLineBorder(
-                    UIManager.getColor("Component.borderColor")));
+        JPanel topBtns = new JPanel(new MigLayout("insets 0, hidemode 3", "[][][][]"));
+        if (quiz.coverNotes() != null && !quiz.coverNotes().isEmpty()) {
+            JToggleButton notesBtn = new JToggleButton("Notes");
+            notesBtn.setSelected(notesOpen);
+            notesBtn.addActionListener(e -> {
+                notesOpen = notesBtn.isSelected();
+                notesPanel.setVisible(notesOpen);
+                notesPanel.revalidate();
+            });
+            topBtns.add(notesBtn);
+        }
+        topBtns.add(paginatedBtn);
+        topBtns.add(allBtn);
+        topBtns.add(submitBtn);
+
+        JPanel headerRow = new JPanel(new MigLayout("fillx, wrap 2, insets 0", "[grow][]"));
+        headerRow.add(headerTitle, "growx");
+        timerLabel.setVisible(timeRemaining != null);
+        headerRow.add(timerLabel, "alignx right, wrap 8");
+        headerRow.add(topBtns, "span 2");
+
+        // notes recall panel (hidden unless toggled)
+        notesPanel = new JPanel(new MigLayout("fillx, wrap 1, insets 8", "[grow]"));
+        notesPanel.setBorder(BorderFactory.createLineBorder(
+                UIManager.getColor("Component.borderColor")));
+        if (quiz.coverNotes() != null) {
             notesPanel.add(Tasks.heading("Important points", 12f));
-            int i = 1;
+            int noteNo = 1;
             for (String note : quiz.coverNotes()) {
                 MarkdownPane p = new MarkdownPane();
                 p.setFont(p.getFont().deriveFont(11f));
-                p.setMarkdown(i + ". " + note);
+                p.setMarkdown(noteNo + ". " + note);
                 notesPanel.add(p, "growx");
-                i++;
+                noteNo++;
             }
-            // Return both header and notes as a compound panel
-            JPanel both = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
-            both.setOpaque(false);
-            both.add(header);
-            both.add(notesPanel, "growx, gaptop 6");
-            return both;
         }
-        return header;
-    }
+        notesPanel.setVisible(notesOpen);
 
-    private JComponent buildPills() {
-        JPanel wrap = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
-        wrap.setOpaque(false);
-        pillsPanel.setOpaque(false);
-        pillsPanel.removeAll();
-        progress.setStringPainted(false);
-        progress.setPreferredSize(new Dimension(0, 6));
-        wrap.add(progressLabel, "growx, wrap 2");
-        wrap.add(progress, "growx, wrap 4");
-        wrap.add(pillsPanel, "growx");
-        return wrap;
-    }
+        // progress row
+        JPanel progressRow = new JPanel(new MigLayout("fillx, wrap 1, insets 0, gapy 2", "[grow]"));
+        progressRow.add(progressLabel, "growx");
+        progressRow.add(progressBar, "growx, h 6!");
 
-    private JComponent buildPaginated() {
-        JPanel p = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
-        p.add(questionHolder, "growx");
-        return p;
-    }
-
-    private JComponent buildAllQuestions() {
-        JPanel p = new JPanel(new MigLayout("fillx, wrap 1, insets 0, gapy 12", "[grow]"));
+        // question containers
+        questionHolder = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
+        allHolder = new JPanel(new MigLayout("fillx, wrap 1, insets 0, gapy 14", "[grow]"));
+        allHolders.clear();
         for (int i = 0; i < quiz.questions().size(); i++) {
-            JPanel holder = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
-            holder.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-            p.add(holder, "growx");
-            holder.putClientProperty("qIndex", i);
+            JPanel h = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
+            allHolder.add(h, "growx");
+            allHolders.add(h);
         }
-        return p;
+
+        centerScroll = new JScrollPane(allMode ? allHolder : questionHolder);
+        centerScroll.setBorder(BorderFactory.createEmptyBorder());
+        centerScroll.getVerticalScrollBar().setUnitIncrement(24);
+
+        // footer navigation
+        prevBtn.addActionListener(e -> {
+            if (index > 0) {
+                index--;
+                showQuestion();
+            }
+        });
+        nextBtn.addActionListener(e -> {
+            if (index < quiz.questions().size() - 1) {
+                index++;
+                showQuestion();
+            }
+        });
+        checkAllBtn.addActionListener(e -> checkAll());
+        JPanel footBtns = new JPanel(new MigLayout("insets 0, hidemode 3", "[][][]"));
+        footBtns.add(checkAllBtn);
+        footBtns.add(prevBtn);
+        footBtns.add(nextBtn);
+        JPanel footerRow = new JPanel(new MigLayout("fillx, insets 0", "[grow][]"));
+        footerRow.add(new JLabel(" "), "growx");
+        footerRow.add(footBtns, "alignx right");
+
+        // right sidebar: question progress
+        sidebarList.setLayout(new FlowLayout(FlowLayout.LEFT, 4, 4));
+        JScrollPane sidebarScroll = new JScrollPane(sidebarList);
+        sidebarScroll.setBorder(BorderFactory.createEmptyBorder());
+        sidebarScroll.getVerticalScrollBar().setUnitIncrement(16);
+        JPanel sidebar = new JPanel(new MigLayout("fill, wrap 1, insets 12 10", "[grow]", "[][][grow]"));
+        sidebar.setBorder(BorderFactory.createMatteBorder(0, 1, 0, 0,
+                UIManager.getColor("Component.borderColor")));
+        sidebar.add(Tasks.heading("Questions", 12f), "growx, wrap 4");
+        sidebar.add(sidebarTitle, "growx, wrap 6");
+        sidebar.add(sidebarScroll, "grow, pushy");
+
+        // assemble
+        JPanel left = new JPanel(new MigLayout(
+                "fill, insets 14 16 10 16, wrap 1, hidemode 3", "[grow]",
+                "[][][][grow][]"));
+        left.add(headerRow, "growx");
+        left.add(notesPanel, "growx, hidemode 3");
+        left.add(progressRow, "growx, gaptop 10");
+        left.add(centerScroll, "grow, pushy, gaptop 10");
+        left.add(footerRow, "growx, gaptop 8");
+
+        JPanel main = new JPanel(new MigLayout("fill, insets 0", "[grow][200!]", "[grow]"));
+        main.add(left, "grow");
+        main.add(sidebar, "growy");
+        swap(main, "main");
+
+        showQuestion();
+        startTimer();
     }
 
-    private JComponent buildFooter() {
-        JPanel footer = new JPanel(new MigLayout("fillx", "[grow][]"));
-        footer.setOpaque(false);
-        JLabel hint = Tasks.muted(" ");
-        footer.add(hint, "growx");
-        if (!allMode) {
-            JButton prev = new JButton("< Previous");
-            prev.setEnabled(index > 0);
-            prev.addActionListener(e -> {
-                index--;
-                renderQuestion();
-                buildMain();
-            });
-            JButton next = new JButton("Next >");
-            boolean allAnswered = quiz.questions().stream()
-                    .allMatch(q -> Answers.hasResponse(q, responses.get(q.id())));
-            boolean isLast = index == quiz.questions().size() - 1;
-            JButton submit = new JButton("Submit");
-            submit.addActionListener(e -> handleSubmit());
-            if (isLast || allAnswered) {
-                footer.add(submit, "gapright 6");
-            } else {
-                next.addActionListener(e -> {
-                    index++;
-                    renderQuestion();
-                    buildMain();
-                });
-                footer.add(next, "gapright 6");
-            }
-            footer.add(prev);
+    private void setAllMode(boolean value) {
+        if (allMode == value) return;
+        allMode = value;
+        if (allMode) renderAllQuestions();
+        centerScroll.setViewportView(allMode ? allHolder : questionHolder);
+        showQuestion();
+    }
+
+    private void renderAllQuestions() {
+        for (int i = 0; i < quiz.questions().size(); i++) {
+            renderInto(allHolders.get(i), i);
         }
-        return footer;
+    }
+
+    private void checkAll() {
+        for (Question q : quiz.questions()) {
+            if (Answers.hasResponse(q, responses.get(q.id()))) {
+                graded.add(q.id());
+            }
+        }
+        if (allMode) {
+            renderAllQuestions();
+        } else {
+            renderInto(questionHolder, index);
+        }
+        updatePills();
+        updateSidebar();
+    }
+
+    /** Navigation: re-render the current card and refresh all state bars. */
+    private void showQuestion() {
+        if (!allMode) {
+            renderInto(questionHolder, index);
+        }
+        updatePills();
+        updateSidebar();
+        updateFooter();
+        centerScroll.getVerticalScrollBar().setValue(0);
+    }
+
+    // ── question card ────────────────────────────────────────────────────
+
+    private void renderInto(JPanel holder, int qIndex) {
+        holder.removeAll();
+        Question q = quiz.questions().get(qIndex);
+        boolean isGraded = graded.contains(q.id());
+        boolean showFeedback = QuizJson.FEEDBACK_IMMEDIATE.equals(quiz.feedbackModeOrDefault())
+                && isGraded && responses.containsKey(q.id());
+        boolean correct = showFeedback && Answers.isCorrect(q, responses.get(q.id()));
+
+        holder.setBorder(BorderFactory.createLineBorder(
+                showFeedback ? (correct ? ThemeManager.success() : ThemeManager.danger())
+                        : UIManager.getColor("Component.borderColor")));
+
+        JPanel card = new JPanel(new MigLayout("fillx, wrap 1, insets 14, hidemode 3", "[grow]"));
+
+        // header row
+        JPanel head = new JPanel(new MigLayout("insets 0", "[]8[][][grow][]"));
+        head.setOpaque(false);
+        head.add(new JLabel("Q" + (qIndex + 1)) {{
+            setFont(getFont().deriveFont(Font.BOLD, 12f));
+            setForeground(ThemeManager.mutedFg());
+        }});
+        head.add(Badges.muted(q.displayType()));
+        if (q.pointsOrDefault() != 1) {
+            head.add(Badges.muted(q.pointsOrDefault() + " pts"));
+        }
+        head.add(new JPanel(), "growx");
+        JButton clearBtn = new JButton("Clear");
+        clearBtn.putClientProperty("JButton.buttonType", "flat");
+        clearBtn.setToolTipText("Clear draft response");
+        head.add(clearBtn);
+        card.add(head, "growx, gapbottom 6");
+
+        // question text
+        MarkdownPane text = new MarkdownPane();
+        text.setFont(text.getFont().deriveFont(13f));
+        text.setMarkdown(q.text());
+        card.add(text, "growx, wrap 8");
+
+        // hint
+        if (q.hint() != null && !q.hint().isBlank() && !showFeedback) {
+            JToggleButton hintBtn = new JToggleButton("Hint");
+            hintBtn.putClientProperty("JButton.buttonType", "flat");
+            JPanel hintArea = new JPanel(new MigLayout("fillx, insets 4 8", "[grow]"));
+            hintArea.setVisible(false);
+            hintArea.setBorder(BorderFactory.createDashedBorder(
+                    UIManager.getColor("Component.borderColor")));
+            MarkdownPane hintPane = new MarkdownPane();
+            hintPane.setFont(hintPane.getFont().deriveFont(11f));
+            hintPane.setMarkdown(q.hint());
+            hintArea.add(hintPane, "growx");
+            hintBtn.addActionListener(e -> {
+                hintArea.setVisible(hintBtn.isSelected());
+                card.revalidate();
+            });
+            card.add(hintBtn, "growx, alignx left, wrap 2");
+            card.add(hintArea, "growx, hidemode 3, wrap 6");
+        }
+
+        // answer editor — responses update state in place, never re-render the card
+        boolean canCheckBase = QuizJson.FEEDBACK_IMMEDIATE.equals(quiz.feedbackModeOrDefault())
+                && !isGraded;
+        JButton checkBtn = new JButton("Check Answer");
+        checkBtn.setVisible(false);
+        JComponent editor = AnswerEditors.create(q, responses.get(q.id()), resp -> {
+            if (isGraded) return;
+            responses.put(q.id(), resp);
+            boolean has = Answers.hasResponse(q, responses.get(q.id()));
+            clearBtn.setEnabled(has);
+            checkBtn.setVisible(canCheckBase && has);
+            holder.revalidate();
+            holder.repaint();
+            updatePills();
+            updateSidebar();
+            saveDraft();
+        });
+        if (showFeedback) {
+            disableDeep(editor);
+        }
+        card.add(editor, "growx, gaptop 4");
+
+        // dynamic button state
+        boolean hasResponse = Answers.hasResponse(q, responses.get(q.id()));
+        clearBtn.setEnabled(hasResponse && !isGraded);
+        clearBtn.addActionListener(e -> {
+            if (isGraded) return;
+            responses.remove(q.id());
+            clearBtn.setEnabled(false);
+            checkBtn.setVisible(false);
+            holder.revalidate();
+            holder.repaint();
+            updatePills();
+            updateSidebar();
+            saveDraft();
+        });
+        checkBtn.setVisible(canCheckBase && hasResponse);
+        checkBtn.addActionListener(e -> {
+            graded.add(q.id());
+            renderInto(holder, qIndex);
+            updatePills();
+            updateSidebar();
+        });
+        card.add(checkBtn, "gaptop 8");
+
+        // feedback panel
+        if (showFeedback) {
+            JPanel feedback = new JPanel(new MigLayout("insets 6 10", "[]10[grow]"));
+            Color tone = correct ? ThemeManager.success() : ThemeManager.danger();
+            feedback.setBackground(ThemeManager.isDark() ? tone.darker().darker() : tone.brighter().brighter());
+            feedback.setOpaque(true);
+            feedback.add(new JLabel(correct ? "Correct" : "Incorrect") {{
+                setForeground(tone);
+                setFont(getFont().deriveFont(Font.BOLD, 12f));
+            }});
+            if (!correct && q.explanation() != null && !q.explanation().isBlank()) {
+                MarkdownPane expl = new MarkdownPane();
+                expl.setFont(expl.getFont().deriveFont(11f));
+                expl.setMarkdown(q.explanation());
+                feedback.add(expl, "growx");
+            } else {
+                feedback.add(new JPanel(), "growx");
+            }
+            card.add(feedback, "growx, gaptop 8");
+        }
+
+        holder.add(card, "growx");
+        holder.revalidate();
+        holder.repaint();
+    }
+
+    private static void disableDeep(JComponent c) {
+        c.setEnabled(false);
+        for (int i = 0; i < c.getComponentCount(); i++) {
+            if (c.getComponent(i) instanceof JComponent child) disableDeep(child);
+        }
+    }
+
+    // ── progress + sidebar + footer state ────────────────────────────────
+
+    private void updatePills() {
+        List<Question> qs = quiz.questions();
+        long answered = qs.stream()
+                .filter(q -> Answers.hasResponse(q, responses.get(q.id()))).count();
+        int pct = qs.isEmpty() ? 0 : (int) (answered * 100 / qs.size());
+        progressBar.setValue(pct);
+        progressLabel.setText((allMode ? qs.size() + " questions"
+                : "Question " + (index + 1) + " of " + qs.size())
+                + " · " + pct + "% completed");
+    }
+
+    /** Right sidebar: numbered chips colored by state; click to jump. */
+    private void updateSidebar() {
+        List<Question> qs = quiz.questions();
+        long answered = qs.stream()
+                .filter(q -> Answers.hasResponse(q, responses.get(q.id()))).count();
+        sidebarTitle.setText(answered + " of " + qs.size() + " answered");
+        sidebarList.removeAll();
+        for (int i = 0; i < qs.size(); i++) {
+            Question q = qs.get(i);
+            boolean answeredQ = Answers.hasResponse(q, responses.get(q.id()));
+            boolean isGraded = graded.contains(q.id());
+
+            JButton chip = new JButton(String.valueOf(i + 1));
+            chip.setMargin(new Insets(0, 0, 0, 0));
+            chip.setPreferredSize(new Dimension(30, 30));
+            chip.setFont(chip.getFont().deriveFont(11f));
+            chip.putClientProperty("JButton.buttonType", "flat");
+            Color fg = ThemeManager.mutedFg();
+            if (isGraded) {
+                fg = Answers.isCorrect(q, responses.get(q.id()))
+                        ? ThemeManager.success() : ThemeManager.danger();
+            } else if (answeredQ) {
+                fg = ThemeManager.accent();
+            }
+            chip.setForeground(fg);
+            chip.setToolTipText((i + 1) + ". " + MarkdownPane.plainText(q.text()));
+            if (i == index) {
+                chip.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createLineBorder(ThemeManager.accent(), 1),
+                        BorderFactory.createEmptyBorder(2, 6, 2, 6)));
+            } else {
+                chip.setBorder(BorderFactory.createEmptyBorder(3, 7, 3, 7));
+            }
+            final int target = i;
+            chip.addActionListener(e -> {
+                if (allMode) {
+                    centerScroll.setViewportView(allHolder);
+                    SwingUtilities.invokeLater(() ->
+                            allHolders.get(target).scrollRectToVisible(new Rectangle(0, 0, 10, 10)));
+                } else {
+                    index = target;
+                    showQuestion();
+                }
+            });
+            sidebarList.add(chip);
+        }
+        sidebarList.revalidate();
+        sidebarList.repaint();
+    }
+
+    private void updateFooter() {
+        boolean immediate = QuizJson.FEEDBACK_IMMEDIATE.equals(quiz.feedbackModeOrDefault());
+        prevBtn.setVisible(!allMode);
+        nextBtn.setVisible(!allMode);
+        prevBtn.setEnabled(index > 0);
+        nextBtn.setEnabled(index < quiz.questions().size() - 1);
+        checkAllBtn.setVisible(allMode && immediate);
+    }
+
+    private void startTimer() {
+        stopTimer();
+        if (timeRemaining == null || submitted || coverVisible) return;
+        int m = timeRemaining / 60;
+        int s = timeRemaining % 60;
+        timerLabel.setText(String.format("%02d:%02d", m, s));
+        timer = new javax.swing.Timer(1000, e -> {
+            timeRemaining--;
+            if (timeRemaining <= 0) {
+                timerLabel.setText("00:00");
+                stopTimer();
+                if (!submitted) handleSubmit();
+                return;
+            }
+            int mm = timeRemaining / 60;
+            int ss = timeRemaining % 60;
+            timerLabel.setText(String.format("%02d:%02d", mm, ss));
+            if (timeRemaining < 60) {
+                timerLabel.setForeground(ThemeManager.danger());
+            }
+        });
+        timer.start();
+    }
+
+    private void stopTimer() {
+        if (timer != null) {
+            timer.stop();
+            timer = null;
+        }
+    }
+
+    private void saveDraft() {
+        if (guest || submitted) return;
+        attemptDao.saveDraft(attemptId, responses);
     }
 
     // ── cover screen ─────────────────────────────────────────────────────
@@ -376,7 +667,8 @@ public final class AttemptFrame extends JFrame {
             i++;
         }
         String meta = quiz.questions().size() + " questions"
-                + (timeRemaining != null ? " · " + (timeRemaining / 60) + " min time limit (starts when you begin)" : "")
+                + (timeRemaining != null ? " · " + (timeRemaining / 60)
+                + " min time limit (starts when you begin)" : "")
                 + " · Notes stay available via the Notes button";
         card.add(Tasks.muted(meta), "wrap 10");
         JButton start = new JButton("Start Quiz");
@@ -387,221 +679,6 @@ public final class AttemptFrame extends JFrame {
         card.add(start, "alignx right");
         cover.add(card, "growx, aligny top");
         swap(cover, "cover");
-    }
-
-    // ── question rendering ───────────────────────────────────────────────
-
-    private void renderQuestion() {
-        renderInto(questionHolder, index);
-    }
-
-    private void renderInto(JPanel holder, int qIndex) {
-        holder.removeAll();
-        Question q = quiz.questions().get(qIndex);
-        boolean isGraded = graded.contains(q.id());
-        boolean showFeedback = QuizJson.FEEDBACK_IMMEDIATE.equals(quiz.feedbackModeOrDefault())
-                && isGraded && responses.containsKey(q.id());
-        boolean correct = showFeedback && Answers.isCorrect(q, responses.get(q.id()));
-
-        holder.setBorder(BorderFactory.createLineBorder(
-                showFeedback ? (correct ? ThemeManager.success() : ThemeManager.danger())
-                        : UIManager.getColor("Component.borderColor")));
-
-        JPanel card = new JPanel(new MigLayout("fillx, wrap 1, insets 14", "[grow]"));
-
-        // header row
-        JPanel head = new JPanel(new MigLayout("insets 0", "[]8[][][grow]"));
-        head.setOpaque(false);
-        head.add(new JLabel("Q" + (qIndex + 1)) {{
-            setFont(getFont().deriveFont(Font.BOLD, 12f));
-            setForeground(ThemeManager.mutedFg());
-        }});
-        head.add(Badges.muted(q.displayType()));
-        if (q.pointsOrDefault() != 1) {
-            head.add(Badges.muted(q.pointsOrDefault() + " pts"));
-        }
-        head.add(new JPanel(), "growx");
-        if (!isGraded) {
-            JButton clear = new JButton("Clear");
-            clear.putClientProperty("JButton.buttonType", "flat");
-            clear.setToolTipText("Clear draft response");
-            clear.setEnabled(Answers.hasResponse(q, responses.get(q.id())));
-            clear.addActionListener(e -> {
-                responses.remove(q.id());
-                renderInto(holder, qIndex);
-                updatePills();
-            });
-            head.add(clear);
-        }
-        card.add(head, "growx, gaptop 0, gapbottom 6");
-
-        // question text
-        MarkdownPane text = new MarkdownPane();
-        text.setFont(text.getFont().deriveFont(13f));
-        text.setMarkdown(q.text());
-        card.add(text, "growx, wrap 8");
-
-        // hint
-        if (q.hint() != null && !q.hint().isBlank() && !showFeedback) {
-            JToggleButton hintBtn = new JToggleButton("Hint");
-            hintBtn.putClientProperty("JButton.buttonType", "flat");
-            JPanel hintArea = new JPanel(new MigLayout("fillx, insets 4 8", "[grow]"));
-            hintArea.setVisible(false);
-            hintArea.setBorder(BorderFactory.createDashedBorder(
-                    UIManager.getColor("Component.borderColor")));
-            MarkdownPane hintPane = new MarkdownPane();
-            hintPane.setFont(hintPane.getFont().deriveFont(11f));
-            hintPane.setMarkdown(q.hint());
-            hintArea.add(hintPane, "growx");
-            hintBtn.addActionListener(e -> {
-                hintArea.setVisible(hintBtn.isSelected());
-                card.revalidate();
-            });
-            card.add(hintBtn, "growx, alignx left, wrap 2");
-            card.add(hintArea, "growx, hidemode 3, wrap 6");
-        }
-
-        // answer editor (locked after check)
-        JComponent editor = AnswerEditors.create(q, responses.get(q.id()), resp -> {
-            if (isGraded) return;
-            responses.put(q.id(), resp);
-            updatePills();
-            if (!allMode) renderInto(holder, qIndex); // refresh Clear enabled state
-            saveDraft();
-        });
-        if (showFeedback) {
-            disableDeep(editor);
-        }
-        card.add(editor, "growx, gaptop 4");
-
-        // check answer / feedback
-        boolean canCheck = QuizJson.FEEDBACK_IMMEDIATE.equals(quiz.feedbackModeOrDefault())
-                && !isGraded && Answers.hasResponse(q, responses.get(q.id()));
-        if (canCheck) {
-            JButton check = new JButton("Check Answer");
-            check.addActionListener(e -> {
-                graded.add(q.id());
-                renderInto(holder, qIndex);
-                updatePills();
-            });
-            card.add(check, "gaptop 8");
-        }
-        if (showFeedback) {
-            JPanel feedback = new JPanel(new MigLayout("insets 6 10", "[]10[grow]"));
-            Color tone = correct ? ThemeManager.success() : ThemeManager.danger();
-            feedback.setBackground(ThemeManager.isDark() ? tone.darker().darker() : tone.brighter().brighter());
-            feedback.setOpaque(true);
-            feedback.add(new JLabel(correct ? "Correct" : "Incorrect") {{
-                setForeground(tone);
-                setFont(getFont().deriveFont(Font.BOLD, 12f));
-            }});
-            if (!correct && q.explanation() != null && !q.explanation().isBlank()) {
-                MarkdownPane expl = new MarkdownPane();
-                expl.setFont(expl.getFont().deriveFont(11f));
-                expl.setMarkdown(q.explanation());
-                feedback.add(expl, "growx");
-            } else if (correct) {
-                feedback.add(new JPanel(), "growx");
-            }
-            card.add(feedback, "growx, gaptop 8");
-        }
-
-        holder.add(card, "growx");
-        holder.revalidate();
-        holder.repaint();
-    }
-
-    private static void disableDeep(JComponent c) {
-        c.setEnabled(false);
-        for (int i = 0; i < c.getComponentCount(); i++) {
-            if (c.getComponent(i) instanceof JComponent child) disableDeep(child);
-        }
-    }
-
-    // ── pills + timer ────────────────────────────────────────────────────
-
-    private void updatePills() {
-        pillsPanel.removeAll();
-        List<Question> qs = quiz.questions();
-        for (int i = 0; i < qs.size(); i++) {
-            Question q = qs.get(i);
-            boolean answered = Answers.hasResponse(q, responses.get(q.id()));
-            boolean isGraded = graded.contains(q.id());
-            boolean isCurrent = i == index;
-            JButton pill = new JButton(String.valueOf(i + 1));
-            pill.setMargin(new Insets(0, 4, 0, 4));
-            pill.setFont(pill.getFont().deriveFont(10f));
-            pill.putClientProperty("JButton.buttonType", "flat");
-            if (isGraded) {
-                pill.setForeground(Answers.isCorrect(q, responses.get(q.id()))
-                        ? ThemeManager.success() : ThemeManager.danger());
-            } else if (answered) {
-                pill.setForeground(ThemeManager.accent());
-            } else {
-                pill.setForeground(ThemeManager.mutedFg());
-            }
-            if (isCurrent) {
-                pill.setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(ThemeManager.accent()),
-                        BorderFactory.createEmptyBorder(0, 3, 0, 3)));
-            }
-            final int target = i;
-            pill.addActionListener(e -> {
-                if (allMode) {
-                    JOptionPane.showMessageDialog(this, "Switch to Paginated mode to jump between questions.");
-                } else {
-                    index = target;
-                    renderQuestion();
-                    buildMain();
-                }
-            });
-            pillsPanel.add(pill);
-        }
-        long answeredCount = qs.stream()
-                .filter(q -> Answers.hasResponse(q, responses.get(q.id()))).count();
-        int pct = qs.isEmpty() ? 0 : (int) (answeredCount * 100 / qs.size());
-        progress.setValue(pct);
-        progressLabel.setText((allMode ? qs.size() + " questions"
-                : "Question " + (index + 1) + " of " + qs.size())
-                + " · " + pct + "% completed");
-        pillsPanel.revalidate();
-        pillsPanel.repaint();
-    }
-
-    private void startTimer() {
-        stopTimer();
-        if (timeRemaining == null || submitted || coverVisible) return;
-        timer = new javax.swing.Timer(1000, e -> {
-            timeRemaining--;
-            if (timeRemaining <= 0) {
-                timerLabel.setText("00:00");
-                stopTimer();
-                if (!submitted) handleSubmit();
-                return;
-            }
-            int m = timeRemaining / 60;
-            int s = timeRemaining % 60;
-            timerLabel.setText(String.format("%02d:%02d", m, s));
-            if (timeRemaining < 60) {
-                timerLabel.setForeground(ThemeManager.danger());
-            }
-        });
-        timer.start();
-        int m = timeRemaining / 60;
-        int s = timeRemaining % 60;
-        timerLabel.setText(String.format("%02d:%02d", m, s));
-    }
-
-    private void stopTimer() {
-        if (timer != null) {
-            timer.stop();
-            timer = null;
-        }
-    }
-
-    private void saveDraft() {
-        if (guest || submitted) return;
-        attemptDao.saveDraft(attemptId, responses);
     }
 
     // ── submit + results ────────────────────────────────────────────────
@@ -668,7 +745,6 @@ public final class AttemptFrame extends JFrame {
             ResultsPanel.Delivery delivery = (ResultsPanel.Delivery) data[3];
             showResults(score, correct, delivery, null, "offline".equals(mode));
         }, err -> {
-            // Offline fallback queue arrives in Phase 10; for now surface it.
             JOptionPane.showMessageDialog(this,
                     "Submission failed: " + err.getMessage()
                             + "\n\nYour answers are kept in this window.",
