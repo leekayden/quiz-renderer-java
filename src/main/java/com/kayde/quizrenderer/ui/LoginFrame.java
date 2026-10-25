@@ -99,7 +99,27 @@ public final class LoginFrame extends JFrame {
             listener.onAuthenticated(true);
             dispose();
         });
-        JLabel googleNote = Tasks.muted("Google sign-in arrives with the desktop OAuth bridge (Phase 13).");
+        JButton google = new JButton("Sign in with Google");
+        google.setToolTipText("Opens your browser; needs the desktop-oauth-bridge route on the web app");
+        google.addActionListener(e -> {
+            setStatus("Waiting for browser sign-in…", false);
+            google.setEnabled(false);
+            Tasks.run("Google sign-in",
+                    () -> com.kayde.quizrenderer.core.auth.DesktopOAuth.run(config, auth),
+                    result -> {
+                        google.setEnabled(true);
+                        if (result.success()) {
+                            listener.onAuthenticated(false);
+                            dispose();
+                        } else {
+                            setStatus(result.error(), true);
+                        }
+                    },
+                    err -> {
+                        google.setEnabled(true);
+                        setStatus(err.getMessage(), true);
+                    });
+        });
 
         root.add(title, "alignx center");
         root.add(subtitle, "alignx center, wrap 8");
@@ -107,8 +127,8 @@ public final class LoginFrame extends JFrame {
         root.add(handoff, "growx");
         root.add(statusLabel, "growx, gaptop 6");
         root.add(new JSeparator(), "growx, gaptop 10");
-        root.add(guest, "growx, gaptop 10");
-        root.add(googleNote, "alignx center, gaptop 4");
+        root.add(google, "growx, gaptop 10");
+        root.add(guest, "growx, gaptop 6");
 
         setContentPane(root);
         getRootPane().setDefaultButton(primaryButton);
