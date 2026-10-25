@@ -98,7 +98,16 @@ public final class App {
                                 "selftest-fake-user", fakeUser, fakeUser, "ADMIN"));
                     }
                     var main = new com.kayde.quizrenderer.ui.MainFrame(ctx);
-                    if (target.contains(":")) {
+                    if (target.startsWith("main:detail")) {
+                        // detail view of the first active quiz (exercises the crash path)
+                        var page = new com.kayde.quizrenderer.core.db.QuizDao().page(
+                                new com.kayde.quizrenderer.core.db.QuizDao.Filters(
+                                        null, null, null, com.kayde.quizrenderer.core.db.QuizDao.Status.ACTIVE,
+                                        1, 1, false));
+                        if (!page.rows().isEmpty()) {
+                            main.openQuizDetail(page.rows().get(0).id());
+                        }
+                    } else if (target.contains(":")) {
                         String view = target.substring(target.indexOf(':') + 1);
                         main.showView(com.kayde.quizrenderer.ui.MainFrame.View.valueOf(view.toUpperCase()));
                     }

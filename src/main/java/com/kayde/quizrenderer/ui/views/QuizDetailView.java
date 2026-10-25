@@ -114,7 +114,7 @@ public class QuizDetailView extends JPanel {
         if (quizJson.timeLimit() != null && quizJson.timeLimit() > 0) {
             stats.add(Badges.muted((quizJson.timeLimit().intValue() / 60) + " min time limit"));
         }
-        if (!quizJson.coverNotes().isEmpty()) {
+        if (quizJson.coverNotes() != null && !quizJson.coverNotes().isEmpty()) {
             stats.add(Badges.muted(quizJson.coverNotes().size() + " cover notes"));
         }
         card.add(stats, "growx, gaptop 10");
