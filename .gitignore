@@ -1,0 +1,10 @@
+.gradle/
+build/
+out/
+*.log
+.idea/
+*.iml
+.vscode/
+# Local runtime state never belongs in the repo
+*.db
+*.mv.db

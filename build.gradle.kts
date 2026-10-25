@@ -1,0 +1,58 @@
+plugins {
+    java
+    application
+    id("com.gradleup.shadow") version "8.3.6"
+    // org.beryx.runtime (jlink/jpackage) is added in Phase 14 — packaging.
+}
+
+group = "com.kayde"
+version = "0.1.0"
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+val flatlafVersion = "3.5.4"
+val jacksonVersion = "2.18.2"
+
+dependencies {
+    implementation("com.formdev:flatlaf:${flatlafVersion}")
+    implementation("com.formdev:flatlaf-extras:${flatlafVersion}")
+    implementation("com.mysql:mysql-connector-j:9.3.0")
+    implementation("com.zaxxer:HikariCP:7.0.1")
+    implementation("com.fasterxml.jackson.core:jackson-databind:${jacksonVersion}")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    implementation("org.commonmark:commonmark:0.24.0")
+    implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
+    implementation("org.scilab.forge:jlatexmath:1.0.7")
+    implementation("com.h2database:h2:2.3.232")
+    implementation("com.miglayout:miglayout-swing:5.3")
+    implementation("org.slf4j:slf4j-api:2.0.16")
+    implementation("org.slf4j:slf4j-jdk14:2.0.16")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
+    testImplementation("org.assertj:assertj-core:3.26.3")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+application {
+    mainClass = "com.kayde.quizrenderer.App"
+}
+
+tasks.test {
+    useJUnitPlatform()
+    testLogging {
+        events("failed", "skipped")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
+}
