@@ -137,6 +137,32 @@ public final class MainFrame extends JFrame {
     private void buildMenuBar() {
         JMenuBar mb = new JMenuBar();
 
+        JMenu fileMenu = new JMenu("File");
+        JMenuItem newQuiz = new JMenuItem("New Quiz…");
+        newQuiz.setAccelerator(KeyStroke.getKeyStroke(
+                java.awt.event.KeyEvent.VK_N, java.awt.event.InputEvent.CTRL_DOWN_MASK));
+        newQuiz.addActionListener(e -> {
+            if (ctx.isLoggedIn()) {
+                com.kayde.quizrenderer.ui.views.QuizEditorDialog.openNew(this, ctx, this::openQuizDetail);
+            }
+        });
+        JMenuItem quit = new JMenuItem("Quit");
+        quit.addActionListener(e -> dispose());
+        fileMenu.add(newQuiz);
+        fileMenu.addSeparator();
+        fileMenu.add(quit);
+
+        JMenu viewMenu = new JMenu("View");
+        JMenuItem refresh = new JMenuItem("Refresh");
+        refresh.setAccelerator(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F5, 0));
+        refresh.addActionListener(e -> {
+            checkConnection();
+            if (current != null) {
+                showView(current);
+            }
+        });
+        viewMenu.add(refresh);
+
         JMenu skinMenu = new JMenu("Skin");
         JMenuItem defaultSkin = new JRadioButtonMenuItem("Default",
                 ThemeManager.currentSkin() == ThemeManager.Skin.DEFAULT);
@@ -167,6 +193,8 @@ public final class MainFrame extends JFrame {
         });
         account.add(logout);
 
+        mb.add(fileMenu);
+        mb.add(viewMenu);
         mb.add(skinMenu);
         mb.add(account);
         setJMenuBar(mb);

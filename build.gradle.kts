@@ -57,3 +57,42 @@ tasks.test {
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
 }
+
+// ── Packaging ────────────────────────────────────────────────────────────────
+// Fat JAR:     gradlew shadowJar  → build/libs/quiz-renderer-java-<v>-all.jar
+//              java -jar build/libs/quiz-renderer-java-<v>-all.jar
+// Installer:   gradlew jpackageInstaller → build/installer/quiz-renderer-java-<v>.exe
+val jpackageInput = layout.buildDirectory.dir("jpackage-input")
+
+tasks.register<Copy>("prepareJpackageInput") {
+    dependsOn(tasks.named("shadowJar"))
+    from(tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar").flatMap { it.archiveFile })
+    into(jpackageInput)
+}
+
+tasks.register<Exec>("jpackageInstaller") {
+    dependsOn("prepareJpackageInput")
+    group = "distribution"
+    description = "Builds the Windows installer with jpackage (requires JDK 21 jpackage on PATH)."
+    doFirst {
+        val dest = layout.buildDirectory.dir("installer").get().asFile
+        dest.mkdirs()
+        val input = jpackageInput.get().asFile
+        val jarName = input.listFiles()?.firstOrNull { it.extension == "jar" }?.name
+            ?: throw GradleException("fat jar not found in $input")
+        commandLine(
+            "jpackage",
+            "--type", "exe",
+            "--name", "quiz-renderer-java",
+            "--app-version", version.toString(),
+            "--input", input.absolutePath,
+            "--main-jar", jarName,
+            "--main-class", application.mainClass.get(),
+            "--dest", dest.absolutePath,
+            "--win-dir-chooser",
+            "--win-menu",
+            "--win-shortcut",
+            "--win-console"
+        )
+    }
+}
