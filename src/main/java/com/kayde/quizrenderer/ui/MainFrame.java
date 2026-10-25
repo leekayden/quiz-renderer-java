@@ -3,6 +3,7 @@ package com.kayde.quizrenderer.ui;
 import com.kayde.quizrenderer.core.db.Database;
 import com.kayde.quizrenderer.ui.components.Tasks;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
+import com.kayde.quizrenderer.ui.views.QuizDetailView;
 import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
@@ -65,8 +66,8 @@ public final class MainFrame extends JFrame {
         factories.put(View.DASHBOARD, () -> placeholder("Dashboard — Phase 7"));
         factories.put(View.QUIZZES, () -> new com.kayde.quizrenderer.ui.views.QuizzesView(this, ctx));
         factories.put(View.ATTEMPTS, () -> placeholder("Attempts — Phase 7"));
-        factories.put(View.SUBJECTS, () -> placeholder("Subjects — Phase 5"));
-        factories.put(View.GROUPS, () -> placeholder("Groups — Phase 5"));
+        factories.put(View.SUBJECTS, () -> new com.kayde.quizrenderer.ui.views.SubjectsView(this, ctx));
+        factories.put(View.GROUPS, () -> new com.kayde.quizrenderer.ui.views.GroupsView(this, ctx));
         factories.put(View.UPLINK, () -> placeholder("Offline Uplink — Phase 10"));
         factories.put(View.GENERATOR, () -> placeholder("AI Generator — Phase 11"));
         factories.put(View.DOCS, () -> placeholder("Docs — Phase 11"));
@@ -74,6 +75,33 @@ public final class MainFrame extends JFrame {
         factories.put(View.ADMIN_SUBJECTS, () -> placeholder("Admin: Subjects — Phase 9"));
         factories.put(View.ADMIN_GROUPS, () -> placeholder("Admin: Groups — Phase 9"));
         factories.put(View.ADMIN_ASSIGNMENTS, () -> placeholder("Admin: Assignments — Phase 9"));
+    }
+
+    private QuizDetailView detailView;
+
+    /** Opens a quiz detail screen in the content area. */
+    public void openQuizDetail(String quizId) {
+        if (detailView == null) {
+            detailView = new QuizDetailView(this, ctx);
+        }
+        JPanel panel = detailView;
+        if (panel.getParent() != content) {
+            content.add(panel, "DETAIL");
+        }
+        detailView.load(quizId);
+        cards.show(content, "DETAIL");
+        current = null;
+        navButtons.forEach((v, b) -> b.setFont(b.getFont().deriveFont(Font.PLAIN)));
+    }
+
+    /** Opens the quizzes view pre-filtered (subject/group navigation). */
+    public void showQuizzesFiltered(String subjectId, String groupId) {
+        showView(View.QUIZZES);
+        var quizzes = (com.kayde.quizrenderer.ui.views.QuizzesView) built.get(View.QUIZZES);
+        if (quizzes != null) {
+            quizzes.presetFilter(subjectId, groupId);
+            quizzes.refresh();
+        }
     }
 
     private JPanel placeholder(String text) {

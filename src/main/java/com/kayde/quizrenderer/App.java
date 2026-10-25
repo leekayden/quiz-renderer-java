@@ -37,6 +37,10 @@ public final class App {
             runAuthSelfTest(config);
             return;
         }
+        if (args.length > 0 && "--selftest-dao".equals(args[0])) {
+            runDaoSelfTest(config);
+            return;
+        }
 
         javax.swing.SwingUtilities.invokeLater(() -> {
             ThemeManager.applyFromConfig(config);
@@ -64,6 +68,38 @@ public final class App {
      * with it, validates the session row, prints the stored hash for Node-side
      * verification, then deletes every row it created.
      */
+    /** Read-only smoke test of the browsing queries against the live DB. */
+    private static void runDaoSelfTest(AppConfig config) throws Exception {
+        Database.init(config);
+        var quizDao = new com.kayde.quizrenderer.core.db.QuizDao();
+        var lookup = new com.kayde.quizrenderer.core.db.LookupDao();
+
+        var counts = quizDao.counts(null, null, null, false);
+        System.out.println("counts: active=" + counts.active() + " archived=" + counts.archived()
+                + " external=" + counts.external());
+
+        for (var status : com.kayde.quizrenderer.core.db.QuizDao.Status.values()) {
+            var page = quizDao.page(new com.kayde.quizrenderer.core.db.QuizDao.Filters(
+                    null, null, null, status, 1, 3, true));
+            System.out.println(status + " page (guestsOnly, first 3 of " + page.total() + "):");
+            for (var q : page.rows()) {
+                System.out.printf("   %-38s q=%d subject=%s expires=%s%n",
+                        q.title().length() > 38 ? q.title().substring(0, 38) : q.title(),
+                        q.questionCount(), q.subjectName(), q.expiresAt());
+            }
+            if (!page.rows().isEmpty()) {
+                var detail = quizDao.findDetail(page.rows().get(0).id());
+                System.out.println("   detail groups=" + detail.groups().size()
+                        + " questionsParsed=" + detail.quizJson().questions().size());
+            }
+        }
+
+        System.out.println("subjects: " + lookup.subjects().size()
+                + ", groups(tree nodes): " + lookup.groupTree().size());
+        System.out.println("OK");
+        Database.shutdown();
+    }
+
     private static void runAuthSelfTest(AppConfig config) throws Exception {
         if (!config.isConfigured()) {
             System.err.println("Config not configured");
