@@ -47,6 +47,7 @@ application {
 
 tasks.test {
     useJUnitPlatform()
+    jvmArgs("-Dfile.encoding=UTF-8")
     testLogging {
         events("failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
