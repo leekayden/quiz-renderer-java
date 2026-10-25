@@ -3,6 +3,7 @@ package com.kayde.quizrenderer.ui;
 import com.kayde.quizrenderer.core.db.Database;
 import com.kayde.quizrenderer.ui.components.Tasks;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
+import com.kayde.quizrenderer.ui.views.AttemptReviewView;
 import com.kayde.quizrenderer.ui.views.QuizDetailView;
 import net.miginfocom.swing.MigLayout;
 
@@ -63,9 +64,9 @@ public final class MainFrame extends JFrame {
 
     /** Views plug themselves in here as phases land. */
     private void registerFactories() {
-        factories.put(View.DASHBOARD, () -> placeholder("Dashboard — Phase 7"));
+        factories.put(View.DASHBOARD, () -> new com.kayde.quizrenderer.ui.views.DashboardView(this, ctx));
         factories.put(View.QUIZZES, () -> new com.kayde.quizrenderer.ui.views.QuizzesView(this, ctx));
-        factories.put(View.ATTEMPTS, () -> placeholder("Attempts — Phase 7"));
+        factories.put(View.ATTEMPTS, () -> new com.kayde.quizrenderer.ui.views.AttemptsView(this, ctx));
         factories.put(View.SUBJECTS, () -> new com.kayde.quizrenderer.ui.views.SubjectsView(this, ctx));
         factories.put(View.GROUPS, () -> new com.kayde.quizrenderer.ui.views.GroupsView(this, ctx));
         factories.put(View.UPLINK, () -> placeholder("Offline Uplink — Phase 10"));
@@ -78,6 +79,7 @@ public final class MainFrame extends JFrame {
     }
 
     private QuizDetailView detailView;
+    private AttemptReviewView reviewView;
 
     /** Opens a quiz detail screen in the content area. */
     public void openQuizDetail(String quizId) {
@@ -90,6 +92,20 @@ public final class MainFrame extends JFrame {
         }
         detailView.load(quizId);
         cards.show(content, "DETAIL");
+        current = null;
+        navButtons.forEach((v, b) -> b.setFont(b.getFont().deriveFont(Font.PLAIN)));
+    }
+
+    /** Opens an attempt review screen in the content area. */
+    public void openAttemptReview(String attemptId) {
+        if (reviewView == null) {
+            reviewView = new AttemptReviewView(this, ctx);
+        }
+        if (reviewView.getParent() != content) {
+            content.add(reviewView, "REVIEW");
+        }
+        reviewView.load(attemptId);
+        cards.show(content, "REVIEW");
         current = null;
         navButtons.forEach((v, b) -> b.setFont(b.getFont().deriveFont(Font.PLAIN)));
     }
