@@ -13,7 +13,9 @@ import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeSelectionModel;
 import java.awt.*;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Admin: group tree CRUD + membership management (web /admin/groups parity).
@@ -76,7 +78,14 @@ public class GroupsAdminView extends JPanel implements MainFrame.Refreshable {
                     && n.getUserObject() instanceof NodeData;
             edit.setEnabled(selected);
             delete.setEnabled(selected);
-            if (selected) loadMembers();
+            if (selected) {
+                loadMembers();
+            } else {
+                membersTitle.setText("Select a group");
+                membersPanel.removeAll();
+                membersPanel.revalidate();
+                membersPanel.repaint();
+            }
         });
         add(treeSide, "growy");
 
@@ -87,14 +96,24 @@ public class GroupsAdminView extends JPanel implements MainFrame.Refreshable {
         add(scroll, "grow, pushy");
     }
 
-    private record NodeData(LookupDao.GroupRow row) {
+    private record NodeData(LookupDao.GroupRow row, int depth) {
         @Override
         public String toString() {
-            return "    ".repeat(depthOf()) + row.name() + " (" + row.quizCount() + ")";
+            return "    ".repeat(depth) + row.name() + " (" + row.quizCount() + ")";
         }
+    }
 
-        private int depthOf() {
-            return row.parentId() == null ? 0 : 1; // two levels max in practice
+    private record ParentOption(String label, String id) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private record QuizOption(String label, String id) {
+        @Override
+        public String toString() {
+            return label;
         }
     }
 
@@ -105,7 +124,8 @@ public class GroupsAdminView extends JPanel implements MainFrame.Refreshable {
             java.util.Deque<DefaultMutableTreeNode> stack = new java.util.ArrayDeque<>();
             stack.push(root);
             for (LookupDao.GroupTreeNode n : nodes) {
-                DefaultMutableTreeNode node = new DefaultMutableTreeNode(new NodeData(n.group()));
+                DefaultMutableTreeNode node = new DefaultMutableTreeNode(
+                        new NodeData(n.group(), n.depth()));
                 while (stack.size() > n.depth() + 1) stack.pop();
                 stack.peek().add(node);
                 stack.push(node);
@@ -119,22 +139,32 @@ public class GroupsAdminView extends JPanel implements MainFrame.Refreshable {
         JTextField name = new JTextField(existing == null ? "" : existing.name(), 20);
         JTextField description = new JTextField(existing == null ? ""
                 : (existing.description() == null ? "" : existing.description()), 22);
-        JComboBox<String> parent = new JComboBox<>();
-        parent.addItem("(top-level group)");
+        JComboBox<ParentOption> parent = new JComboBox<>();
+        parent.addItem(new ParentOption("(top-level group)", null));
+        List<LookupDao.GroupTreeNode> groupNodes;
         try {
-            for (LookupDao.GroupTreeNode n : lookup.groupTree()) {
-                if (existing != null && n.group().id().equals(existing.id())) continue;
-                parent.addItem("    ".repeat(n.depth()) + n.group().name()
-                        + "::" + n.group().id());
-            }
+            groupNodes = lookup.groupTree();
         } catch (Exception e) {
             JOptionPane.showMessageDialog(this, e.getMessage());
             return;
         }
+        Set<String> excluded = new HashSet<>();
+        if (existing != null) {
+            excluded.add(existing.id());
+            for (LookupDao.GroupTreeNode n : groupNodes) {
+                if (excluded.contains(n.group().parentId())) excluded.add(n.group().id());
+            }
+        }
+        for (LookupDao.GroupTreeNode n : groupNodes) {
+            if (!excluded.contains(n.group().id())) {
+                parent.addItem(new ParentOption(
+                        "    ".repeat(n.depth()) + n.group().name(), n.group().id()));
+            }
+        }
         if (existing != null && existing.parentId() != null) {
             for (int i = 0; i < parent.getItemCount(); i++) {
-                String item = parent.getItemAt(i);
-                if (item.endsWith("::" + existing.parentId())) {
+                ParentOption item = parent.getItemAt(i);
+                if (existing.parentId().equals(item.id())) {
                     parent.setSelectedIndex(i);
                     break;
                 }
@@ -156,9 +186,8 @@ public class GroupsAdminView extends JPanel implements MainFrame.Refreshable {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (ok != JOptionPane.OK_OPTION || name.getText().isBlank()) return;
 
-        String parentValue = (String) parent.getSelectedItem();
-        String parentId = parentValue.contains("::")
-                ? parentValue.substring(parentValue.lastIndexOf("::") + 2) : null;
+        ParentOption parentValue = (ParentOption) parent.getSelectedItem();
+        String parentId = parentValue == null ? null : parentValue.id();
         int order = (Integer) sortOrder.getValue();
         String trimmedName = name.getText().trim();
 
@@ -188,8 +217,19 @@ public class GroupsAdminView extends JPanel implements MainFrame.Refreshable {
                     @SuppressWarnings("unchecked")
                     List<AdminDaos.GroupQuizRow> members = (List<AdminDaos.GroupQuizRow>) data[0];
                     QuizDao.Page available = (QuizDao.Page) data[1];
-                    renderMembers(group, members, available);
-                }, err -> JOptionPane.showMessageDialog(this, err.getMessage()));
+                    if (isSelectedGroup(group.id())) renderMembers(group, members, available);
+                }, err -> {
+                    if (isSelectedGroup(group.id())) {
+                        JOptionPane.showMessageDialog(this, err.getMessage());
+                    }
+                });
+    }
+
+    private boolean isSelectedGroup(String groupId) {
+        Object selected = tree.getLastSelectedPathComponent();
+        return selected instanceof DefaultMutableTreeNode node
+                && node.getUserObject() instanceof NodeData data
+                && data.row().id().equals(groupId);
     }
 
     private void renderMembers(LookupDao.GroupRow group, List<AdminDaos.GroupQuizRow> members,
@@ -197,17 +237,18 @@ public class GroupsAdminView extends JPanel implements MainFrame.Refreshable {
         membersPanel.removeAll();
 
         JPanel addRow = new JPanel(new MigLayout("insets 0 0 8 0", "[grow][]"));
-        JComboBox<String> picker = new JComboBox<>();
+        JComboBox<QuizOption> picker = new JComboBox<>();
         var memberIds = members.stream().map(AdminDaos.GroupQuizRow::quizId).toList();
         for (QuizDao.QuizRow q : available.rows()) {
-            if (!memberIds.contains(q.id())) picker.addItem(q.title() + "::" + q.id());
+            if (!memberIds.contains(q.id())) picker.addItem(new QuizOption(q.title(), q.id()));
         }
         picker.setEnabled(picker.getItemCount() > 0);
         JButton add = new JButton("Add to group");
         add.setEnabled(picker.getItemCount() > 0);
         add.addActionListener(e -> {
-            String value = (String) picker.getSelectedItem();
-            String quizId = value.substring(value.lastIndexOf("::") + 2);
+            QuizOption value = (QuizOption) picker.getSelectedItem();
+            if (value == null) return;
+            String quizId = value.id();
             Tasks.run("Add membership", () -> {
                 admin.addQuizToGroup(group.id(), quizId, 0);
                 return true;

@@ -61,13 +61,15 @@ public class GeneratorView extends JPanel implements MainFrame.Refreshable {
         JPanel input = new JPanel(new MigLayout("fillx, wrap 2, insets 12",
                 "[][grow]"));
         input.setBorder(BorderFactory.createTitledBorder("Quiz requirements"));
+        JPanel presets = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        presets.setOpaque(false);
         for (Preset p : PRESETS) {
             JButton b = new JButton(p.label());
             b.putClientProperty("JButton.buttonType", "flat");
             b.addActionListener(e -> promptArea.setText(p.prompt()));
-            input.add(b, "split " + PRESETS.size() + ", flowx");
+            presets.add(b);
         }
-        input.add(new JLabel(" "), "wrap");
+        input.add(presets, "span 2, wrap");
         input.add(new JLabel("Describe the quiz:"));
         promptArea.setLineWrap(true);
         promptArea.setWrapStyleWord(true);
@@ -86,9 +88,11 @@ public class GeneratorView extends JPanel implements MainFrame.Refreshable {
             if (!chosenTypes.contains(t)) chosenTypes.addElement(t);
         });
         types.add(addType);
-        types.add(new JScrollPane(new JList<>(chosenTypes)) {{
-            setPreferredSize(new Dimension(200, 52));
-        }});
+        JList<String> chosenList = new JList<>(chosenTypes);
+        chosenList.setToolTipText("Question types included in the prompt");
+        JScrollPane chosenScroll = new JScrollPane(chosenList);
+        chosenScroll.setPreferredSize(new Dimension(200, 52));
+        types.add(chosenScroll);
         input.add(types, "wrap");
         input.add(latexBox, "span 2, wrap");
         input.add(coverNotesBox, "span 2, wrap");

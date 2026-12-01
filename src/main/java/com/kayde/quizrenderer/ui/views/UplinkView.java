@@ -6,6 +6,7 @@ import com.kayde.quizrenderer.core.offline.LocalStore;
 import com.kayde.quizrenderer.core.offline.UplinkService;
 import com.kayde.quizrenderer.ui.AppContext;
 import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.ui.components.MarkdownPane;
 import com.kayde.quizrenderer.ui.components.Tasks;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
 import net.miginfocom.swing.MigLayout;
@@ -116,16 +117,13 @@ public class UplinkView extends JPanel implements MainFrame.Refreshable {
             JPanel row = new JPanel(new MigLayout("fillx, insets 8 12", "[grow]"));
             row.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0,
                     UIManager.getColor("Component.borderColor")));
-            if (isUplinked) {
-                Color accent = ThemeManager.accent();
-                row.setBackground(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 22));
-                row.setOpaque(true);
-            }
             JPanel info = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
             info.setOpaque(false);
             info.add(new JLabel(q.title()));
+            String desc = MarkdownPane.plainText(q.description());
+            if (desc.length() > 90) desc = desc.substring(0, 90) + "…";
             info.add(Tasks.muted(q.questionCount() + " questions"
-                    + (q.description() == null ? "" : " · " + q.description())));
+                    + (desc.isBlank() ? "" : " · " + desc)));
             row.add(info, "growx");
             if (isUplinked) {
                 row.add(new JLabel("Uplinked"));
@@ -138,14 +136,14 @@ public class UplinkView extends JPanel implements MainFrame.Refreshable {
                         err -> JOptionPane.showMessageDialog(this, err.getMessage())));
                 row.add(remove);
             } else {
-                JButton exec = new JButton("EXEC");
+                JButton uplinkBtn = new JButton("Uplink");
                 String quizId = q.id();
-                exec.addActionListener(e -> Tasks.run("Uplink quiz", () -> {
+                uplinkBtn.addActionListener(e -> Tasks.run("Uplink quiz", () -> {
                     uplink.uplink(ctx.user().id(), quizId);
                     return true;
                 }, ok -> refresh(),
                         err -> JOptionPane.showMessageDialog(this, err.getMessage())));
-                row.add(exec);
+                row.add(uplinkBtn);
             }
             list.add(row, "growx");
         }

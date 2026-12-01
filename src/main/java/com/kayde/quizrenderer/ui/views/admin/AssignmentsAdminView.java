@@ -1,7 +1,6 @@
 package com.kayde.quizrenderer.ui.views.admin;
 
 import com.kayde.quizrenderer.core.db.AdminDaos;
-import com.kayde.quizrenderer.core.db.AttemptDao;
 import com.kayde.quizrenderer.core.db.LookupDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.ui.MainFrame;
@@ -33,15 +32,24 @@ public class AssignmentsAdminView extends JPanel implements MainFrame.Refreshabl
     };
     private final JTable table = new JTable(model);
     private final JComboBox<AdminDaos.UserRow> userCombo = new JComboBox<>();
-    private final JComboBox<String> targetCombo = new JComboBox<>();
+    private final JComboBox<TargetOption> targetCombo = new JComboBox<>();
     private final JCheckBox optionalBox = new JCheckBox("Optional");
     private final JTextField dueField = new JTextField(10);
+    private List<AdminDaos.AdminAssignmentRow> assignmentRows = List.of();
     private boolean targetTypeIsQuiz = true;
 
+    private record TargetOption(String label, String id) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
     public AssignmentsAdminView(MainFrame frame, com.kayde.quizrenderer.ui.AppContext ctx) {
-        setLayout(new MigLayout("fill, insets 20, wrap 1", "[grow]"));
-        add(Tasks.heading("Assignments", 18f));
-        add(Tasks.muted("Assign quizzes or whole groups to users."), "wrap 10");
+        setLayout(new MigLayout("fill, insets 24, wrap 1", "[grow]"));
+        add(Tasks.heading("Assignments", 20f), "growx");
+        add(Tasks.muted("Assign quizzes or groups to users and manage existing assignments."),
+                "growx, wrap 12");
 
         // ── create form ───────────────────────────────────────────────
         JPanel form = new JPanel(new MigLayout("fillx, insets 12", "[][][][grow][][]"));
@@ -77,11 +85,26 @@ public class AssignmentsAdminView extends JPanel implements MainFrame.Refreshabl
 
         // ── table ─────────────────────────────────────────────────────
         JScrollPane scroll = new JScrollPane(table);
-        table.setRowHeight(26);
+        table.setAutoCreateRowSorter(true);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setFillsViewportHeight(true);
+        table.setRowHeight(Math.max(28, table.getRowHeight()));
+        table.getAccessibleContext().setAccessibleName("Assignments");
+        table.getAccessibleContext().setAccessibleDescription(
+                "Select an assignment and activate Delete selected to remove it.");
+        table.getColumnModel().getColumn(0).setPreferredWidth(180);
+        table.getColumnModel().getColumn(1).setPreferredWidth(340);
+        table.getColumnModel().getColumn(2).setPreferredWidth(100);
+        table.getColumnModel().getColumn(3).setPreferredWidth(140);
+        table.getColumnModel().getColumn(4).setPreferredWidth(140);
+        scroll.setBorder(BorderFactory.createLineBorder(
+                UIManager.getColor("Component.borderColor")));
         add(scroll, "grow, pushy");
 
-        // double-click / delete button
         JButton delete = new JButton("Delete selected");
+        delete.setEnabled(false);
+        table.getSelectionModel().addListSelectionListener(e ->
+                delete.setEnabled(!e.getValueIsAdjusting() && table.getSelectedRow() >= 0));
         delete.addActionListener(e -> deleteSelected());
         add(delete, "alignx left");
     }
@@ -106,26 +129,27 @@ public class AssignmentsAdminView extends JPanel implements MainFrame.Refreshabl
                     if (data instanceof List<?> groups) {
                         for (Object o : groups) {
                             LookupDao.GroupTreeNode n = (LookupDao.GroupTreeNode) o;
-                            targetCombo.addItem("    ".repeat(n.depth()) + n.group().name()
-                                    + "::" + n.group().id());
+                            targetCombo.addItem(new TargetOption(
+                                    "    ".repeat(n.depth()) + n.group().name(), n.group().id()));
                         }
                     } else {
                         QuizDao.Page page = (QuizDao.Page) data;
                         for (QuizDao.QuizRow q : page.rows()) {
-                            targetCombo.addItem(q.title() + "::" + q.id());
+                            targetCombo.addItem(new TargetOption(q.title(), q.id()));
                         }
                     }
                 }, err -> JOptionPane.showMessageDialog(this, err.getMessage()));
     }
 
     private void create() {
-        AdminDaos.UserRow user = userCombo.getItemAt(userCombo.getSelectedIndex());
-        String target = (String) targetCombo.getSelectedItem();
+        int selectedUser = userCombo.getSelectedIndex();
+        AdminDaos.UserRow user = selectedUser < 0 ? null : userCombo.getItemAt(selectedUser);
+        TargetOption target = (TargetOption) targetCombo.getSelectedItem();
         if (user == null || target == null) {
             JOptionPane.showMessageDialog(this, "Pick a user and a target.", "Assign", JOptionPane.ERROR_MESSAGE);
             return;
         }
-        String id = target.substring(target.lastIndexOf("::") + 2);
+        String id = target.id();
         boolean isQuiz = targetTypeIsQuiz;
         java.time.Instant dueAt = null;
         String due = dueField.getText().trim();
@@ -139,9 +163,10 @@ public class AssignmentsAdminView extends JPanel implements MainFrame.Refreshabl
         }
         final java.time.Instant finalDue = dueAt;
         final boolean quiz = isQuiz;
+        final boolean optional = optionalBox.isSelected();
         Tasks.run("Create assignment", () -> {
             admin.createAssignment(user.id(), quiz ? id : null, quiz ? null : id,
-                    optionalBox.isSelected(), finalDue);
+                    optional, finalDue);
             return true;
         }, success -> {
             dueField.setText("");
@@ -153,6 +178,7 @@ public class AssignmentsAdminView extends JPanel implements MainFrame.Refreshabl
     private void reloadTable() {
         model.setRowCount(0);
         Tasks.run("Assignments", admin::allAssignments, rows -> {
+            assignmentRows = List.copyOf(rows);
             for (AdminDaos.AdminAssignmentRow a : rows) {
                 model.addRow(new Object[]{
                         a.userName(),
@@ -171,9 +197,9 @@ public class AssignmentsAdminView extends JPanel implements MainFrame.Refreshabl
         int ok = JOptionPane.showConfirmDialog(this, "Delete the selected assignment?",
                 "Delete", JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
         if (ok != JOptionPane.OK_OPTION) return;
+        int modelRow = table.convertRowIndexToModel(row);
+        AdminDaos.AdminAssignmentRow target = assignmentRows.get(modelRow);
         Tasks.run("Delete assignment", () -> {
-            var rows = admin.allAssignments();
-            var target = rows.get(row);
             admin.deleteAssignment(target.id());
             return true;
         }, success -> reloadTable(),

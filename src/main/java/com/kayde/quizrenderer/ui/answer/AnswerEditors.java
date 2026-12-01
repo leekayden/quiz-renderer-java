@@ -46,14 +46,14 @@ public final class AnswerEditors {
         for (QOption opt : orEmpty(q.options())) {
             JRadioButton b = new JRadioButton();
             b.setOpaque(false);
+            b.getAccessibleContext().setAccessibleName(MarkdownPane.plainText(opt.label()));
             group.add(b);
-            MarkdownPane label = new MarkdownPane();
+            MarkdownPane label = new MarkdownPane(true);
             label.setFont(label.getFont().deriveFont(12f));
             label.setMarkdown(opt.label());
-            JPanel row = new JPanel(new MigLayout("insets 0", "[]8[grow]"));
-            row.setOpaque(false);
-            row.add(b);
-            row.add(label, "growx");
+            label.setFocusable(false);
+            label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            JPanel row = optionRow(b, label);
             if (opt.id().equals(selected)) b.setSelected(true);
             b.addActionListener(e -> onResponse.accept(opt.id()));
             // Clicking the text selects the radio too.
@@ -77,14 +77,14 @@ public final class AnswerEditors {
         for (QOption opt : orEmpty(q.options())) {
             JCheckBox b = new JCheckBox();
             b.setOpaque(false);
+            b.getAccessibleContext().setAccessibleName(MarkdownPane.plainText(opt.label()));
             if (selected.contains(opt.id())) b.setSelected(true);
-            MarkdownPane label = new MarkdownPane();
+            MarkdownPane label = new MarkdownPane(true);
             label.setFont(label.getFont().deriveFont(12f));
             label.setMarkdown(opt.label());
-            JPanel row = new JPanel(new MigLayout("insets 0", "[]8[grow]"));
-            row.setOpaque(false);
-            row.add(b);
-            row.add(label, "growx");
+            label.setFocusable(false);
+            label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            JPanel row = optionRow(b, label);
             label.addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override
                 public void mouseClicked(java.awt.event.MouseEvent e) {
@@ -286,7 +286,6 @@ public final class AnswerEditors {
                     fire.run();
                 }
             });
-            field.setPreferredSize(new Dimension(110, 26));
             fields.add(field);
             panel.add(field, "split 2, flowx");
             panel.add(wrapText(parts.get(i)), "");
@@ -306,15 +305,22 @@ public final class AnswerEditors {
     // ── matching ─────────────────────────────────────────────────────────
 
     private static JComponent matching(Question q, Map<String, String> existing, Consumer<Object> onResponse) {
-        JPanel panel = new JPanel(new MigLayout("insets 0, wrap 2, gapy 6", "[grow][180!]"));
+        // Web MatchingAnswer parity: one bordered card per prompt, label left,
+        // wide select right with a "Select an option…" placeholder.
+        JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1, gapy 2", "[grow]"));
         panel.setOpaque(false);
         List<JComboBox<String>> combos = new ArrayList<>();
         for (QOption prompt : orEmpty(q.prompts())) {
+            JPanel row = new JPanel(new MigLayout("fillx, insets 10 12, wrap 2", "[grow][240!]"));
+            row.setBorder(BorderFactory.createLineBorder(
+                    UIManager.getColor("Component.borderColor")));
             MarkdownPane label = new MarkdownPane();
             label.setFont(label.getFont().deriveFont(12f));
             label.setMarkdown(prompt.label());
+            label.setFocusable(false);
+            row.add(label, "growx, aligny center");
             JComboBox<String> combo = new JComboBox<>();
-            combo.addItem("—");
+            combo.addItem("Select an option…");
             for (QOption resp : orEmpty(q.responses())) {
                 combo.addItem(resp.label());
             }
@@ -338,13 +344,28 @@ public final class AnswerEditors {
                 onResponse.accept(answer);
             });
             combos.add(combo);
-            panel.add(label, "growx");
-            panel.add(combo, "wrap");
+            row.add(combo, "aligny center, wrap");
+            panel.add(row, "growx, gapbottom 4");
         }
         return panel;
     }
 
     // ── helpers ──────────────────────────────────────────────────────────
+
+    private static JPanel optionRow(AbstractButton input, JComponent label) {
+        JPanel row = new JPanel();
+        row.setOpaque(false);
+        GroupLayout layout = new GroupLayout(row);
+        row.setLayout(layout);
+        layout.setHorizontalGroup(layout.createSequentialGroup()
+                .addComponent(input)
+                .addGap(8)
+                .addComponent(label, 0, GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE));
+        layout.setVerticalGroup(layout.createParallelGroup(GroupLayout.Alignment.BASELINE)
+                .addComponent(input)
+                .addComponent(label));
+        return row;
+    }
 
     private static JButton smallButton(String text) {
         JButton b = new JButton(text);

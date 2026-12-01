@@ -22,6 +22,9 @@ Gradle wrapper (`gradlew`) fetches Gradle itself.
 ./gradlew run --args="--check"
 ```
 
+On Windows, run `run.bat` from the project folder (or double-click it) to
+compile and start the app.
+
 ## Build & package
 
 ```bash
@@ -39,22 +42,23 @@ java -jar build/libs/quiz-renderer-java-*-all.jar
   directions), Google sign-in via a loopback browser bridge, handoff-link
   login, guest mode, admin roles. Sessions live in the shared `Session`
   table, so a login here is a first-class session the web app honours too.
-- **Quizzes**: Active/Archived/External tabs with counts, search, subject
-  filter, pagination, badges (source app, archived, access code,
-  public/private), 7-day expiry with restore flow.
+- **Quizzes**: Sortable quiz library table with status counts, search,
+  subject filter, pagination, access details, and 7-day expiry with restore
+  flow.
 - **Taking quizzes**: cover notes screen, countdown timer (starts after the
-  cover), paginated + all-questions modes, progress pills, per-question
+  cover), question navigator, paginated + all-questions modes, progress
+  tracking, per-question
   Check Answer with explanations and locking, all 7 question types
   (single, multiple, true-false, short-answer, ordering, fill-blank,
   matching), Markdown + LaTeX ($…$/$$…$$) rendering, Russian/Japanese
   virtual keyboard, deterministic per-attempt shuffling (identical to the
   web app), server-side re-scoring on submit, guest attempts, retakes.
-- **Results**: score circle, polytechnic grade scale (Distinction→F),
+- **Results**: score, correct-answer count, grade and grade points,
   review list in attempt order, delivery status + return-to-app links for
   external quizzes, offline-sync notes.
-- **History**: attempts list (resume / review / abandoned states), full
-  attempt review screens, dashboard with assignments, recent attempts,
-  grading scale legend, uplinked chips.
+- **History**: sortable attempt history (resume / review / abandoned states),
+  full attempt review screens, dashboard tables for assignments and recent
+  attempts, grading scale, and offline quiz access.
 - **Authoring**: create/edit quizzes with live JSON validation, file
   import, group multi-select, access codes, feedback modes, delete +
   restore (expiry dates).
@@ -69,8 +73,8 @@ java -jar build/libs/quiz-renderer-java-*-all.jar
 - **Webhooks**: signed `attempt.submitted` deliveries to source apps
   (HMAC-SHA256 over `timestamp.body`, retry with backoff, FAILED at 10
   attempts, batch retry) — identical scheme to the web app.
-- **Theme**: FlatLaf light and dark modes (View → Dark mode), plain
-  Swing-native feel.
+- **Theme**: platform-native light look-and-feel by default; optional FlatLaf
+  dark mode (View → Dark theme).
 
 ## Shared-database contract
 

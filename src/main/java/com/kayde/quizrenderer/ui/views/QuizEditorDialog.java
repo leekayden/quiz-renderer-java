@@ -86,37 +86,91 @@ public final class QuizEditorDialog extends JDialog {
     }
 
     private void buildUi() {
-        JPanel root = new JPanel(new MigLayout("fill, wrap 1, insets 16", "[grow]"));
+        JTabbedPane editorTabs = new JTabbedPane();
+        editorTabs.addTab("Details", buildDetailsTab());
+        editorTabs.addTab("Access & groups", buildAccessTab());
+        editorTabs.addTab("Quiz content", buildContentTab());
 
-        // ── details ───────────────────────────────────────────────────
-        JPanel details = section("Quiz Details");
-        details.add(new JLabel("Title:"));
-        details.add(titleField, "wrap");
-        details.add(new JLabel("Description:"));
-        details.add(new JScrollPane(descriptionField) {{
-            setPreferredSize(new Dimension(320, 44));
-        }}, "wrap");
-        details.add(new JLabel("Subject:"));
-        details.add(subjectCombo, "wrap");
-        details.add(new JLabel("Feedback mode:"));
-        details.add(feedbackCombo, "wrap");
-        details.add(new JLabel("Access code:"));
-        details.add(accessCodeField, "wrap");
-        details.add(isPublicBox, "span 2, wrap");
-        root.add(details, "growx");
+        JPanel root = new JPanel(new BorderLayout(0, 10));
+        root.setBorder(new EmptyBorder(12, 12, 10, 12));
+        root.add(editorTabs, BorderLayout.CENTER);
 
-        // ── groups ────────────────────────────────────────────────────
-        JPanel groups = section("Groups & Subgroups");
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JButton cancel = new JButton("Cancel");
+        cancel.addActionListener(e -> dispose());
+        JButton save = new JButton(editQuizId == null ? "Create quiz" : "Save changes");
+        save.addActionListener(e -> save());
+        actions.add(cancel);
+        actions.add(save);
+        root.add(actions, BorderLayout.SOUTH);
+
+        setContentPane(root);
+        getRootPane().setDefaultButton(save);
+    }
+
+    private JPanel buildDetailsTab() {
+        JPanel details = new JPanel(new MigLayout(
+                "fillx, wrap 2, insets 18 20 18 20", "[150!][grow]"));
+        JLabel titleLabel = new JLabel("Quiz name");
+        titleLabel.setLabelFor(titleField);
+        details.add(titleLabel);
+        details.add(titleField, "growx, wrap");
+
+        JLabel descriptionLabel = new JLabel("Description");
+        descriptionLabel.setLabelFor(descriptionField);
+        descriptionField.setLineWrap(true);
+        descriptionField.setWrapStyleWord(true);
+        JScrollPane descriptionScroll = new JScrollPane(descriptionField);
+        descriptionScroll.setPreferredSize(new Dimension(420, 92));
+        details.add(descriptionLabel, "top");
+        details.add(descriptionScroll, "growx, wrap");
+
+        JLabel subjectLabel = new JLabel("Subject");
+        subjectLabel.setLabelFor(subjectCombo);
+        details.add(subjectLabel);
+        details.add(subjectCombo, "growx, wrap");
+
+        JLabel feedbackLabel = new JLabel("Feedback");
+        feedbackLabel.setLabelFor(feedbackCombo);
+        details.add(feedbackLabel);
+        details.add(feedbackCombo, "growx, wrap");
+        details.add(Tasks.muted("Choose when answers and explanations are revealed."),
+                "skip 1, growx, wrap");
+        return details;
+    }
+
+    private JPanel buildAccessTab() {
+        JPanel access = new JPanel(new MigLayout(
+                "fillx, wrap 2, insets 18 20 18 20", "[150!][grow]"));
+        isPublicBox.setText("Allow guests to access this quiz");
+        isPublicBox.getAccessibleContext().setAccessibleDescription(
+                "When enabled, guests can see this quiz without signing in.");
+        access.add(new JLabel("Visibility"));
+        access.add(isPublicBox, "growx, wrap");
+
+        JLabel accessCodeLabel = new JLabel("Access code");
+        accessCodeLabel.setLabelFor(accessCodeField);
+        access.add(accessCodeLabel);
+        access.add(accessCodeField, "w 220!, wrap");
+        access.add(Tasks.muted("Leave blank if no code is required."), "skip 1, growx, wrap");
+
+        JLabel groupsLabel = new JLabel("Groups");
+        groupsLabel.setLabelFor(groupList);
+        access.add(groupsLabel, "top");
         groupList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        groupList.getAccessibleContext().setAccessibleName("Groups assigned to this quiz");
         JScrollPane groupScroll = new JScrollPane(groupList);
-        groupScroll.setPreferredSize(new Dimension(320, 90));
-        groups.add(groupScroll, "span 2, growx, wrap");
-        groups.add(Tasks.muted("Ctrl-click to assign this quiz to multiple groups."), "span 2");
-        root.add(groups, "growx");
+        groupScroll.setPreferredSize(new Dimension(420, 260));
+        access.add(groupScroll, "grow, pushy, wrap");
+        access.add(Tasks.muted("Use Ctrl-click or Shift-click to select multiple groups."),
+                "skip 1, growx");
+        return access;
+    }
 
-        // ── JSON ──────────────────────────────────────────────────────
-        JPanel json = section("Quiz JSON");
-        JPanel jsonTools = new JPanel(new MigLayout("insets 0", "[][][grow]"));
+    private JPanel buildContentTab() {
+        JPanel content = new JPanel(new MigLayout(
+                "fill, wrap 1, insets 12", "[grow]"));
+        JPanel jsonTools = new JPanel(new MigLayout("fillx, insets 0", "[][][grow]"));
         JButton open = new JButton("Open .json file…");
         open.addActionListener(e -> openFile());
         JButton validate = new JButton("Validate");
@@ -124,8 +178,10 @@ public final class QuizEditorDialog extends JDialog {
         jsonTools.add(open);
         jsonTools.add(validate);
         jsonTools.add(validationLabel, "growx");
-        json.add(jsonTools, "span 2, growx, wrap");
+        content.add(jsonTools, "growx");
         jsonArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        jsonArea.setTabSize(2);
+        jsonArea.getAccessibleContext().setAccessibleName("Quiz content JSON");
         jsonArea.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             public void insertUpdate(javax.swing.event.DocumentEvent e) {
                 validate(false);
@@ -139,33 +195,19 @@ public final class QuizEditorDialog extends JDialog {
                 validate(false);
             }
         });
-        json.add(new JScrollPane(jsonArea), "span 2, growx, wrap");
         JList<String> errorList = new JList<>(errorModel);
         errorList.setForeground(ThemeManager.danger());
         errorList.setBorder(new EmptyBorder(4, 8, 4, 8));
         errorList.setVisibleRowCount(-1);
+        errorList.getAccessibleContext().setAccessibleName("Quiz validation errors");
         JScrollPane errorScroll = new JScrollPane(errorList);
-        errorScroll.setPreferredSize(new Dimension(320, 60));
-        json.add(errorScroll, "span 2, growx, hidemode 3");
-        root.add(json, "growx");
-
-        // ── actions ───────────────────────────────────────────────────
-        JPanel actions = new JPanel(new MigLayout("insets 0", "push[][]"));
-        JButton cancel = new JButton("Cancel");
-        cancel.addActionListener(e -> dispose());
-        JButton save = new JButton(editQuizId == null ? "Create Quiz" : "Save Changes");
-        save.addActionListener(e -> save());
-        actions.add(cancel);
-        actions.add(save);
-        root.add(actions, "growx");
-
-        setContentPane(root);
-    }
-
-    private JPanel section(String title) {
-        JPanel p = new JPanel(new MigLayout("fillx, wrap 2, insets 12", "[][grow]"));
-        p.setBorder(BorderFactory.createTitledBorder(title));
-        return p;
+        errorScroll.setPreferredSize(new Dimension(320, 110));
+        JSplitPane editorSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                new JScrollPane(jsonArea), errorScroll);
+        editorSplit.setResizeWeight(0.82);
+        editorSplit.setBorder(BorderFactory.createEmptyBorder());
+        content.add(editorSplit, "grow, pushy");
+        return content;
     }
 
     private void prefill() {

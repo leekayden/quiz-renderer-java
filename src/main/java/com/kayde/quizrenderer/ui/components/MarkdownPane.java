@@ -36,12 +36,16 @@ public final class MarkdownPane extends JEditorPane {
     private static File mathDir;
 
     public MarkdownPane() {
+        this(false);
+    }
+
+    public MarkdownPane(boolean compactParagraphs) {
         setContentType("text/html");
         setEditable(false);
         putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
         setBorder(BorderFactory.createEmptyBorder());
         setOpaque(false);
-        styleKit();
+        styleKit(compactParagraphs);
     }
 
     /**
@@ -50,10 +54,11 @@ public final class MarkdownPane extends JEditorPane {
      * Body text inherits the component font/foreground via
      * HONOR_DISPLAY_PROPERTIES.
      */
-    private void styleKit() {
+    private void styleKit(boolean compactParagraphs) {
         if (getEditorKit() instanceof javax.swing.text.html.HTMLEditorKit kit) {
             var sheet = kit.getStyleSheet();
             sheet.addRule("body {margin:0}");
+            if (compactParagraphs) sheet.addRule("p {margin-top:0; margin-bottom:0}");
             sheet.addRule("code {font-family:monospace}");
             sheet.addRule("pre {font-family:monospace; margin:4px 0}");
             sheet.addRule("blockquote {margin-left:12px; margin-right:4px}");
@@ -66,19 +71,62 @@ public final class MarkdownPane extends JEditorPane {
         setCaretPosition(0);
     }
 
+    /**
+     * HTML panes report the full unwrapped line width as their preferred
+     * width, which blows up MigLayout rows (answer combos pushed off-screen,
+     * page-wide horizontal scrollbars). Cap the preferred width and re-measure
+     * the height at the capped width via the view tree.
+     */
+    private static final int MAX_PREF_WIDTH = 640;
+
+    @Override
+    public Dimension getPreferredSize() {
+        Dimension d = super.getPreferredSize();
+        int w = d.width;
+        Container p = getParent();
+        if (p != null && p.getWidth() > 0 && w > p.getWidth()) {
+            w = p.getWidth();
+        }
+        if (w > MAX_PREF_WIDTH) {
+            w = MAX_PREF_WIDTH;
+        }
+        if (w >= d.width) {
+            return d;
+        }
+        javax.swing.text.View root = getUI().getRootView(this);
+        root.setSize(w, Integer.MAX_VALUE);
+        int h = (int) Math.ceil(root.getPreferredSpan(javax.swing.text.View.VERTICAL)) + 2;
+        return new Dimension(w, h);
+    }
+
+    /** Wrap at the viewport width when placed directly in a scroll pane. */
+    @Override
+    public boolean getScrollableTracksViewportWidth() {
+        return getParent() instanceof JViewport;
+    }
+
     private String render(String markdown) {
-        StringBuilder html = new StringBuilder();
+        // Swap math out for plain tokens first: running md→html per segment
+        // would wrap every text fragment in its own <p> and shatter inline
+        // math onto separate lines.
+        java.util.List<String> mathHtml = new java.util.ArrayList<>();
+        StringBuilder tokenized = new StringBuilder();
         Matcher m = MATH.matcher(markdown);
         int last = 0;
         while (m.find()) {
-            html.append(mdToHtml(markdown.substring(last, m.start())));
             String latex = m.group(1) != null ? m.group(1) : m.group(2);
             boolean display = m.group(1) != null;
             String img = renderMath(latex, display);
-            html.append(img != null ? img : escape(latex));
+            mathHtml.add(img != null ? img : "<code>" + escape(latex) + "</code>");
+            tokenized.append(markdown, last, m.start())
+                    .append("qrjmath").append(mathHtml.size() - 1).append("tok");
             last = m.end();
         }
-        html.append(mdToHtml(markdown.substring(last)));
+        tokenized.append(markdown.substring(last));
+        String html = mdToHtml(tokenized.toString());
+        for (int i = 0; i < mathHtml.size(); i++) {
+            html = html.replace("qrjmath" + i + "tok", mathHtml.get(i));
+        }
         return "<html><body>" + html + "</body></html>";
     }
 

@@ -1,0 +1,98 @@
+=== QUIZ RENDERER SCHEMA SPECIFICATION ===
+Output ONLY a single valid JSON code block (```json ... ```) containing the complete quiz JSON.
+Do NOT include preamble, conversational text, or explanations outside the JSON code block.
+
+Top-level Quiz JSON structure:
+{
+  "title": "string (Required: Quiz title)",
+  "description": "string (Optional: Brief summary)",
+  "feedbackMode": "immediate" | "deferred" | "none", // default: "immediate"
+  "timeLimit": number, // Optional: duration in seconds (e.g., 600 for 10 min); omit or 0 for unlimited
+  "shuffleQuestions": boolean, // default: false
+  "shuffleOptions": boolean, // default: false
+  "questions": Question[] // Array of question objects
+}
+
+Question Base Fields (shared by all questions):
+- "id": string (unique ID e.g., "q1", "q2")
+- "type": "single" | "multiple" | "true-false" | "ordering" | "matching" | "fill-blank" | "short-answer"
+- "text": string (Question prompt. Supports Markdown & LaTeX)
+- "hint": string (Optional: helpful hint)
+- "explanation": string (Optional: explanation shown with feedback)
+- "points": number (Optional: default 1)
+
+Question Types Specification:
+1. Single Choice ("single"):
+   - "options": [{"id": "opt_a", "label": "Text"}, {"id": "opt_b", "label": "Text"}]
+   - "answer": "opt_a" (id of the single correct option)
+
+2. Multiple Choice ("multiple"):
+   - "options": [{"id": "opt_a", "label": "Text"}, {"id": "opt_b", "label": "Text"}, {"id": "opt_c", "label": "Text"}]
+   - "answers": ["opt_a", "opt_c"] (array of all correct option IDs)
+
+3. True / False ("true-false"):
+   - "answer": true | false
+
+4. Ordering / Sequence ("ordering"):
+   - "items": [{"id": "item1", "label": "Step 1"}, {"id": "item2", "label": "Step 2"}]
+   - "answer": ["item1", "item2"] (array of item IDs in the correct order)
+
+5. Matching ("matching"):
+   - "prompts": [{"id": "p1", "label": "Term 1"}, {"id": "p2", "label": "Term 2"}]
+   - "responses": [{"id": "r1", "label": "Def 1"}, {"id": "r2", "label": "Def 2"}]
+   - "answer": { "p1": "r1", "p2": "r2" } (map of promptId to responseId)
+
+6. Fill in the Blank ("fill-blank"):
+   - "text": "Question with {{blank}} and another {{blank}}." (Blanks MUST use {{blank}})
+   - "answers": ["answer1", "answer2"] (ordered answers for each {{blank}})
+   - "caseInsensitive": true (default: true)
+
+7. Short Answer ("short-answer"):
+   - "answer": "expected answer" (Optional: string for automatic grading)
+
+Multiple-Choice Quality Rules (strictly follow):
+- Do NOT make the correct answer the longest, most detailed, or most specific option. Test-takers spot that pattern; keep all options roughly similar in length, grammar, and level of detail.
+- If the correct answer is naturally short or plain, that is fine — make the distractors equally short and plain rather than padding only the correct answer.
+- Every distractor must be plausible and technically coherent; a distractor should be wrong only on substance, not because it is vaguer or less complete than the correct answer.
+- Spread correct answers across option positions (a/b/c/d...). Never place the correct option in the same position for several consecutive questions.
+
+Rich Text & Math Formatting:
+- Use Markdown for formatting (bold, italic, lists, tables).
+- Inline LaTeX math: `$E = mc^2$`
+- Display LaTeX math: `$$\int_{a}^{b} f(x) dx$$`
+- Remember: Inside JSON strings, escape backslashes for LaTeX commands (e.g. "\\frac{a}{b}", "\\sqrt{x}", "\\theta").
+
+Example Output:
+```json
+{
+  "title": "Photosynthesis & Cellular Respiration",
+  "description": "Assessment on cellular energy transformation processes.",
+  "feedbackMode": "immediate",
+  "shuffleQuestions": false,
+  "shuffleOptions": false,
+  "questions": [
+    {
+      "id": "q1",
+      "type": "single",
+      "points": 1,
+      "text": "What is the primary photosynthetic pigment in plants?",
+      "options": [
+        { "id": "a", "label": "Anthocyanin" },
+        { "id": "b", "label": "Carotenoid" },
+        { "id": "c", "label": "Chlorophyll a" },
+        { "id": "d", "label": "Hemoglobin" }
+      ],
+      "answer": "c",
+      "explanation": "Chlorophyll a is the primary pigment directly involved in light reactions."
+    },
+    {
+      "id": "q2",
+      "type": "fill-blank",
+      "points": 1,
+      "text": "In the chemical reaction for photosynthesis: $6\\text{CO}_2 + 6\\text{H}_2\\text{O} \\rightarrow$ {{blank}} $+ 6\\text{O}_2$.",
+      "answers": ["C6H12O6"],
+      "explanation": "Glucose ($C_6H_{12}O_6$) is produced alongside oxygen."
+    }
+  ]
+}
+```

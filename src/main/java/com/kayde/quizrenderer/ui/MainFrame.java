@@ -9,15 +9,14 @@ import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.WindowEvent;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
-/**
- * Main application shell: IntelliJ-style sidebar on the left, card-switched
- * content in the center, a menu bar (skin switching) and a status bar that
- * shows connection health. Views register lazily by name.
- */
+/** Native desktop shell with persistent navigation, menus, and connection status. */
 public final class MainFrame extends JFrame {
 
     public enum View {
@@ -29,15 +28,20 @@ public final class MainFrame extends JFrame {
         UPLINK("Uplink"),
         GENERATOR("AI Generator"),
         DOCS("Docs"),
-        ADMIN("Admin: Users"),
-        ADMIN_SUBJECTS("Admin: Subjects"),
-        ADMIN_GROUPS("Admin: Groups"),
-        ADMIN_ASSIGNMENTS("Admin: Assignments");
+        ADMIN("Users"),
+        ADMIN_SUBJECTS("Subjects"),
+        ADMIN_GROUPS("Groups"),
+        ADMIN_ASSIGNMENTS("Assignments");
 
         final String label;
 
         View(String label) {
             this.label = label;
+        }
+
+        boolean isAdmin() {
+            return this == ADMIN || this == ADMIN_SUBJECTS
+                    || this == ADMIN_GROUPS || this == ADMIN_ASSIGNMENTS;
         }
     }
 
@@ -46,7 +50,12 @@ public final class MainFrame extends JFrame {
     private final JPanel content = new JPanel(cards);
     private final Map<View, JPanel> built = new LinkedHashMap<>();
     private final Map<View, Supplier<JPanel>> factories = new LinkedHashMap<>();
-    private final Map<View, JButton> navButtons = new LinkedHashMap<>();
+    private final Map<View, JToggleButton> navButtons = new LinkedHashMap<>();
+    private final ButtonGroup navigationGroup = new ButtonGroup();
+    private JPanel sidebar;
+    private JPanel navigationPanel;
+    private JToggleButton themeButton;
+    private JCheckBoxMenuItem themeMenuItem;
     private final JLabel statusBar = new JLabel(" ");
     private View current;
 
@@ -54,11 +63,11 @@ public final class MainFrame extends JFrame {
         this.ctx = ctx;
         setTitle("Quiz Renderer");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setSize(1200, 780);
+        setSize(1280, 820);
+        setMinimumSize(new Dimension(960, 620));
         setLocationRelativeTo(null);
 
         registerFactories();
-        buildMenuBar();
         buildUi();
     }
 
@@ -93,7 +102,7 @@ public final class MainFrame extends JFrame {
         detailView.load(quizId);
         cards.show(content, "DETAIL");
         current = null;
-        navButtons.forEach((v, b) -> b.setFont(b.getFont().deriveFont(Font.PLAIN)));
+        setActiveNav(View.QUIZZES);
     }
 
     /** Opens an attempt review screen in the content area. */
@@ -107,7 +116,7 @@ public final class MainFrame extends JFrame {
         reviewView.load(attemptId);
         cards.show(content, "REVIEW");
         current = null;
-        navButtons.forEach((v, b) -> b.setFont(b.getFont().deriveFont(Font.PLAIN)));
+        setActiveNav(View.ATTEMPTS);
     }
 
     /** Opens the quizzes view pre-filtered (subject/group navigation). */
@@ -121,7 +130,7 @@ public final class MainFrame extends JFrame {
     }
 
     private JPanel placeholder(String text) {
-        JPanel p = new JPanel(new MigLayout("fill, insets 24"));
+        JPanel p = new JPanel(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET));
         p.add(Tasks.muted(text), "alignx center, aligny center, wrap");
         return p;
     }
@@ -134,108 +143,162 @@ public final class MainFrame extends JFrame {
         }
     }
 
-    private void buildMenuBar() {
-        JMenuBar mb = new JMenuBar();
-
-        JMenu fileMenu = new JMenu("File");
-        JMenuItem newQuiz = new JMenuItem("New Quiz…");
-        newQuiz.setAccelerator(KeyStroke.getKeyStroke(
-                java.awt.event.KeyEvent.VK_N, java.awt.event.InputEvent.CTRL_DOWN_MASK));
-        newQuiz.addActionListener(e -> {
-            if (ctx.isLoggedIn()) {
-                com.kayde.quizrenderer.ui.views.QuizEditorDialog.openNew(this, ctx, this::openQuizDetail);
-            }
-        });
-        JMenuItem quit = new JMenuItem("Quit");
-        quit.addActionListener(e -> dispose());
-        fileMenu.add(newQuiz);
-        fileMenu.addSeparator();
-        fileMenu.add(quit);
-
-        JMenu viewMenu = new JMenu("View");
-        JMenuItem refresh = new JMenuItem("Refresh");
-        refresh.setAccelerator(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F5, 0));
-        refresh.addActionListener(e -> {
-            checkConnection();
-            if (current != null) {
-                showView(current);
-            }
-        });
-        viewMenu.add(refresh);
-        JCheckBoxMenuItem darkMode = new JCheckBoxMenuItem("Dark mode");
-        darkMode.setSelected(ThemeManager.isDark());
-        darkMode.addActionListener(e ->
-                ThemeManager.setDark(darkMode.isSelected(), ctx.config));
-        viewMenu.add(darkMode);
-
-        JMenu account = new JMenu("Account");
-        JMenuItem who = new JMenuItem();
-        account.add(who);
-        JMenuItem logout = new JMenuItem("Log out");
-        logout.addActionListener(e -> {
-            ctx.auth.logout();
-            ctx.setUser(null);
-            dispose();
-            new LoginFrame(ctx.config, guest -> launchAfterAuth(ctx, guest)).setVisible(true);
-        });
-        account.add(logout);
-
-        mb.add(fileMenu);
-        mb.add(viewMenu);
-        mb.add(account);
-        setJMenuBar(mb);
-    }
-
     private void buildUi() {
-        JPanel root = new JPanel(new MigLayout("fill, insets 0", "[][grow]", "[grow][]"));
+        JPanel root = new JPanel(new BorderLayout());
+        root.add(buildSidebar(), BorderLayout.WEST);
+        root.add(content, BorderLayout.CENTER);
+        root.add(statusBar, BorderLayout.SOUTH);
 
-        // ── sidebar ──────────────────────────────────────────────────────
-        JPanel sidebar = new JPanel(new MigLayout("insets 10 6 10 6, wrap 1, gapy 2", "[grow]"));
-        sidebar.setPreferredSize(new Dimension(190, 0));
-        sidebar.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1,
-                UIManager.getColor("Component.borderColor")));
-
-        JLabel brand = Tasks.heading("Quiz Renderer", 14f);
-        brand.setBorder(BorderFactory.createEmptyBorder(0, 8, 10, 0));
-        sidebar.add(brand, "growx");
-
-        boolean isAdmin = ctx.isLoggedIn() && ctx.user().isAdmin();
-        for (View v : View.values()) {
-            boolean adminView = v.name().startsWith("ADMIN");
-            if (adminView && !isAdmin) continue;
-            if (adminView && v == View.ADMIN) {
-                sidebar.add(new JSeparator(), "growx, gaptop 8, gapbottom 4");
-            }
-            if (requiresLogin(v) && !ctx.isLoggedIn()) continue;
-            JButton b = new JButton(v.label);
-            b.setHorizontalAlignment(SwingConstants.LEFT);
-            b.putClientProperty("JButton.buttonType", "flat");
-            b.setBorderPainted(false);
-            b.setOpaque(false);
-            b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            b.addActionListener(e -> showView(v));
-            navButtons.put(v, b);
-            sidebar.add(b, "growx, h 30!");
-        }
-        sidebar.add(new JLabel(), "growy, pushy"); // spacer pushes account down
-        JLabel whoAmI = Tasks.muted(ctx.isLoggedIn()
-                ? ctx.user().displayName()
-                : "Guest mode — attempts not saved");
-        whoAmI.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
-        sidebar.add(whoAmI, "growx");
-
-        // ── content + status ─────────────────────────────────────────────
-        content.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
-        root.add(sidebar, "growy");
-        root.add(content, "grow, wrap");
-        root.add(statusBar, "span 2, growx");
-        statusBar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, UIManager.getColor("Component.borderColor")),
-                BorderFactory.createEmptyBorder(4, 10, 4, 10)));
+        statusBar.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
 
         setContentPane(root);
+        setJMenuBar(buildMenuBar());
+        installNavigationShortcuts();
         checkConnection();
         showView(ctx.isLoggedIn() ? View.DASHBOARD : View.QUIZZES);
+    }
+
+    private JPanel buildSidebar() {
+        sidebar = new JPanel(new BorderLayout());
+        sidebar.setPreferredSize(new Dimension(224, 0));
+
+        JLabel brand = Tasks.heading("Quiz Renderer", 17f);
+        brand.setBorder(BorderFactory.createEmptyBorder(18, 18, 16, 12));
+        sidebar.add(brand, BorderLayout.NORTH);
+
+        navigationPanel = new JPanel();
+        navigationPanel.setLayout(new BoxLayout(navigationPanel, BoxLayout.Y_AXIS));
+        navigationPanel.setBorder(BorderFactory.createEmptyBorder(4, 8, 12, 8));
+        addNavigationSection("LEARN", View.DASHBOARD, View.QUIZZES, View.ATTEMPTS);
+        addNavigationSection("ORGANIZE", View.SUBJECTS, View.GROUPS);
+        addNavigationSection("TOOLS", View.UPLINK, View.GENERATOR, View.DOCS);
+        if (ctx.isLoggedIn() && ctx.user().isAdmin()) {
+            addNavigationSection("ADMINISTRATION", View.ADMIN, View.ADMIN_SUBJECTS,
+                    View.ADMIN_GROUPS, View.ADMIN_ASSIGNMENTS);
+        }
+
+        JScrollPane navigationScroll = new JScrollPane(navigationPanel);
+        navigationScroll.setBorder(BorderFactory.createEmptyBorder());
+        navigationScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        navigationScroll.getVerticalScrollBar().setUnitIncrement(18);
+        sidebar.add(navigationScroll, BorderLayout.CENTER);
+
+        JPanel sidebarFooter = new JPanel(new MigLayout(
+                "fillx, wrap 1, insets 10 12 12 12", "[grow]"));
+        if (ctx.isLoggedIn()) {
+            JLabel user = new JLabel(ctx.user().displayName());
+            user.setFont(user.getFont().deriveFont(Font.BOLD));
+            user.setToolTipText(ctx.user().email());
+            sidebarFooter.add(user, "growx, wrap");
+        } else {
+            JLabel guest = Tasks.muted("Guest mode · attempts are not saved");
+            guest.setToolTipText("Sign in to save attempts and access your dashboard");
+            sidebarFooter.add(guest, "growx, wrap");
+        }
+
+        themeButton = new JToggleButton("Dark theme", ThemeManager.isDark());
+        themeButton.setHorizontalAlignment(SwingConstants.LEFT);
+        themeButton.getAccessibleContext().setAccessibleDescription("Toggle the application color theme");
+        themeButton.addActionListener(e -> setTheme(themeButton.isSelected()));
+        sidebarFooter.add(themeButton, "growx, wrap");
+        if (ctx.isLoggedIn()) {
+            JButton logout = new JButton("Sign out");
+            logout.putClientProperty("JButton.buttonType", "flat");
+            logout.setHorizontalAlignment(SwingConstants.LEFT);
+            logout.addActionListener(e -> signOut());
+            sidebarFooter.add(logout, "growx");
+        }
+        sidebar.add(sidebarFooter, BorderLayout.SOUTH);
+        return sidebar;
+    }
+
+    private void addNavigationSection(String title, View... views) {
+        JLabel heading = Tasks.muted(title);
+        heading.setFont(heading.getFont().deriveFont(Font.BOLD, 10f));
+        heading.setBorder(BorderFactory.createEmptyBorder(12, 10, 5, 0));
+        heading.setAlignmentX(Component.LEFT_ALIGNMENT);
+        navigationPanel.add(heading);
+
+        for (View view : views) {
+            if (requiresLogin(view) && !ctx.isLoggedIn()) continue;
+            JToggleButton button = new JToggleButton(view.label);
+            button.setHorizontalAlignment(SwingConstants.LEFT);
+            button.setAlignmentX(Component.LEFT_ALIGNMENT);
+            button.setFocusable(true);
+            button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+            button.getAccessibleContext().setAccessibleName(view.label);
+            button.addActionListener(e -> showView(view));
+            navigationGroup.add(button);
+            navButtons.put(view, button);
+            navigationPanel.add(button);
+        }
+    }
+
+    private JMenuBar buildMenuBar() {
+        JMenuBar menuBar = new JMenuBar();
+        JMenu file = new JMenu("File");
+        if (ctx.isLoggedIn()) {
+            JMenuItem signOut = new JMenuItem("Sign out");
+            signOut.addActionListener(e -> signOut());
+            file.add(signOut);
+            file.addSeparator();
+        }
+        JMenuItem exit = new JMenuItem("Exit");
+        exit.addActionListener(e -> dispatchEvent(
+                new WindowEvent(this, WindowEvent.WINDOW_CLOSING)));
+        file.add(exit);
+
+        JMenu view = new JMenu("View");
+        themeMenuItem = new JCheckBoxMenuItem("Dark theme", ThemeManager.isDark());
+        themeMenuItem.addActionListener(e -> setTheme(themeMenuItem.isSelected()));
+        view.add(themeMenuItem);
+
+        JMenu help = new JMenu("Help");
+        JMenuItem docs = new JMenuItem("Documentation");
+        docs.addActionListener(e -> showView(View.DOCS));
+        help.add(docs);
+
+        menuBar.add(file);
+        menuBar.add(view);
+        menuBar.add(help);
+        return menuBar;
+    }
+
+    private void setTheme(boolean dark) {
+        ThemeManager.setDark(dark, ctx.config);
+        if (themeButton != null) themeButton.setSelected(dark);
+        if (themeMenuItem != null) themeMenuItem.setSelected(dark);
+    }
+
+    private void installNavigationShortcuts() {
+        InputMap input = getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap actions = getRootPane().getActionMap();
+        bindNavigationShortcut(input, actions, KeyEvent.VK_1, View.DASHBOARD);
+        bindNavigationShortcut(input, actions, KeyEvent.VK_2, View.QUIZZES);
+        bindNavigationShortcut(input, actions, KeyEvent.VK_3, View.ATTEMPTS);
+    }
+
+    private void bindNavigationShortcut(InputMap input, ActionMap actions, int key, View view) {
+        if (requiresLogin(view) && !ctx.isLoggedIn()) return;
+        String actionKey = "navigate." + view.name();
+        input.put(KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK), actionKey);
+        actions.put(actionKey, new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                showView(view);
+            }
+        });
+    }
+
+    private void setActiveNav(View active) {
+        navButtons.forEach((view, button) -> button.setSelected(view == active));
+    }
+
+    private void signOut() {
+        ctx.auth.logout();
+        ctx.setUser(null);
+        dispose();
+        new LoginFrame(ctx.config, guest -> launchAfterAuth(ctx, guest)).setVisible(true);
     }
 
     private boolean requiresLogin(View v) {
@@ -249,8 +312,7 @@ public final class MainFrame extends JFrame {
         }
         cards.show(content, view.name());
         current = view;
-        navButtons.forEach((v, b) -> b.setFont(b.getFont().deriveFont(
-                v == view ? Font.BOLD : Font.PLAIN)));
+        setActiveNav(view);
         if (panel instanceof Refreshable r) {
             r.refresh();
         }

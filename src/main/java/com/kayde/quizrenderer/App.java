@@ -109,17 +109,23 @@ public final class App {
                             main.openQuizDetail(page.rows().get(0).id());
                         }
                     } else if (target.startsWith("main:attempt")) {
-                        // attempt window as guest (no DB writes); "attempt2" opens at Q2
-                        // to reproduce the navigation scenario without any choice made
+                        // attempt window as guest (no DB writes); "attempt2" opens
+                        // at Q2, "main:attempt:N" opens at 1-based question N
                         ctx.setGuest(true);
                         var page = new com.kayde.quizrenderer.core.db.QuizDao().page(
                                 new com.kayde.quizrenderer.core.db.QuizDao.Filters(
                                         null, null, null, com.kayde.quizrenderer.core.db.QuizDao.Status.ACTIVE,
                                         1, 1, false));
                         if (!page.rows().isEmpty()) {
+                            int startIdx = 0;
+                            if (target.contains(":attempt:")) {
+                                startIdx = Integer.parseInt(target.substring(
+                                        target.indexOf(":attempt:") + ":attempt:".length())) - 1;
+                            } else if (target.endsWith("2")) {
+                                startIdx = 1;
+                            }
                             com.kayde.quizrenderer.ui.views.AttemptFrame.open(
-                                    main, ctx, page.rows().get(0).id(), null,
-                                    target.endsWith("2") ? 1 : 0);
+                                    main, ctx, page.rows().get(0).id(), null, startIdx);
                         }
                     } else if (target.contains(":")) {
                         String view = target.substring(target.indexOf(':') + 1);

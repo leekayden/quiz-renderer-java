@@ -1,0 +1,16 @@
+=== COVER NOTES ===
+Add a top-level "coverNotes" field: an array of 3–5 strings shown on the quiz's cover screen before it starts.
+
+Each note must be ONE concrete, checkable statement drawn from this quiz's actual content — a definition, formula, rule, worked fact, or a common misconception the learner should watch for. Use the same terminology and notation as the quiz questions (including LaTeX where relevant), pitched exactly at the quiz's target audience.
+
+A note must NOT be:
+- Filler ("This quiz covers photosynthesis", "Read carefully", "Good luck!")
+- Generic study or time-management advice
+- Undefined jargon the target audience hasn't learned yet
+
+Example (photosynthesis quiz):
+"coverNotes": [
+  "Chlorophyll a is the primary pigment of the light reactions; accessory pigments only pass energy to it.",
+  "The light reactions run in the thylakoid membrane; the Calvin cycle in the stroma.",
+  "Common mistake: the light reactions produce ATP and NADPH — glucose is made later in the Calvin cycle."
+]

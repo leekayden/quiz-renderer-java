@@ -8,6 +8,7 @@ import com.kayde.quizrenderer.core.quiz.QuizJson;
 import com.kayde.quizrenderer.ui.AppContext;
 import com.kayde.quizrenderer.ui.AttemptFlow;
 import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.ui.UiMetrics;
 import com.kayde.quizrenderer.ui.components.Badges;
 import com.kayde.quizrenderer.ui.components.MarkdownPane;
 import com.kayde.quizrenderer.ui.components.Tasks;
@@ -35,7 +36,7 @@ public class QuizDetailView extends JPanel {
     public QuizDetailView(MainFrame frame, AppContext ctx) {
         this.frame = frame;
         this.ctx = ctx;
-        setLayout(new MigLayout("fill, insets 20", "[grow]"));
+        setLayout(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET, "[grow]"));
         JScrollPane scroll = new JScrollPane(body);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(20);
@@ -79,6 +80,47 @@ public class QuizDetailView extends JPanel {
         int questionCount = quizJson.questions() == null ? quiz.questionCount() : quizJson.questions().size();
         int estimatedMinutes = (int) Math.ceil(questionCount * 1.5);
 
+        // ── top bar: back link left, edit actions right (web parity) ────
+        JPanel topBar = new JPanel(new BorderLayout(8, 0));
+        topBar.setOpaque(false);
+        JButton back = new JButton("← Back to " + (expired ? "archive" : "quizzes"));
+        back.putClientProperty("JButton.buttonType", "flat");
+        back.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        back.addActionListener(e -> frame.showView(MainFrame.View.QUIZZES));
+        topBar.add(back, BorderLayout.WEST);
+        JPanel editActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        editActions.setOpaque(false);
+        if (ctx.isLoggedIn() && !expired) {
+            JButton edit = new JButton("Edit quiz");
+            edit.addActionListener(e ->
+                    QuizEditorDialog.openEdit(frame, ctx, detail, id -> load(id)));
+            editActions.add(edit);
+        }
+        if (ctx.isLoggedIn() && !expired) {
+            boolean uplinked = state != null && state.uplinked();
+            JButton uplinkBtn = new JButton(uplinked ? "Uplinked" : "Uplink (offline)");
+            uplinkBtn.addActionListener(e -> Tasks.run("Uplink", () -> {
+                if (uplinked) {
+                    new com.kayde.quizrenderer.core.offline.UplinkService()
+                            .removeUplink(ctx.user().id(), quiz.id());
+                } else {
+                    new com.kayde.quizrenderer.core.offline.UplinkService()
+                            .uplink(ctx.user().id(), quiz.id());
+                }
+                return true;
+            }, ok -> load(quiz.id()),
+                    err -> JOptionPane.showMessageDialog(this, err.getMessage())));
+            editActions.add(uplinkBtn);
+        }
+        if (ctx.isLoggedIn()) {
+            JButton delete = new JButton("Delete");
+            delete.setToolTipText("Delete this quiz and all its attempts");
+            delete.addActionListener(e -> deleteDialog(quiz));
+            editActions.add(delete);
+        }
+        topBar.add(editActions, BorderLayout.EAST);
+        body.add(topBar, "growx, gapbottom 10");
+
         // ── header card ────────────────────────────────────────────────
         JPanel card = new JPanel(new MigLayout("fillx, insets 16, wrap 1", "[grow]"));
 
@@ -108,7 +150,7 @@ public class QuizDetailView extends JPanel {
             card.add(desc, "growx");
         }
 
-        // stats
+        // stats — section divided by a top border like the web card
         JPanel stats = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 0));
         stats.setOpaque(false);
         stats.add(Badges.muted(questionCount + " questions"));
@@ -119,7 +161,9 @@ public class QuizDetailView extends JPanel {
         if (quizJson.coverNotes() != null && !quizJson.coverNotes().isEmpty()) {
             stats.add(Badges.muted(quizJson.coverNotes().size() + " cover notes"));
         }
-        card.add(stats, "growx, gaptop 10");
+        stats.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
+                UIManager.getColor("Component.borderColor")));
+        card.add(stats, "growx, gaptop 12");
 
         // groups
         if (!detail.groups().isEmpty()) {
@@ -129,10 +173,12 @@ public class QuizDetailView extends JPanel {
                 String label = g.parentName() != null ? g.parentName() + " / " + g.name() : g.name();
                 groups.add(Badges.muted(label));
             }
-            card.add(groups, "growx, gaptop 8");
+            groups.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
+                    UIManager.getColor("Component.borderColor")));
+            card.add(groups, "growx, gaptop 12");
         }
 
-        // actions
+        // actions — primary start/resume row (edit/delete live in the top bar)
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         actions.setOpaque(false);
         if (expired) {
@@ -160,35 +206,10 @@ public class QuizDetailView extends JPanel {
             }
             if (!ctx.isLoggedIn()) {
                 actions.add(Tasks.muted("Guest attempts are scored immediately and not saved."));
-            } else {
-                boolean uplinked = state != null && state.uplinked();
-                JButton uplinkBtn = new JButton(uplinked ? "Uplinked" : "Uplink (offline)");
-                uplinkBtn.addActionListener(e -> Tasks.run("Uplink", () -> {
-                    if (uplinked) {
-                        new com.kayde.quizrenderer.core.offline.UplinkService()
-                                .removeUplink(ctx.user().id(), quiz.id());
-                    } else {
-                        new com.kayde.quizrenderer.core.offline.UplinkService()
-                                .uplink(ctx.user().id(), quiz.id());
-                    }
-                    return true;
-                }, ok -> load(quiz.id()),
-                        err -> JOptionPane.showMessageDialog(this, err.getMessage())));
-                actions.add(uplinkBtn);
             }
         }
-        if (ctx.isLoggedIn() && !expired) {
-            JButton edit = new JButton("Edit quiz");
-            edit.addActionListener(e ->
-                    QuizEditorDialog.openEdit(frame, ctx, detail, id -> load(id)));
-            actions.add(edit);
-        }
-        if (ctx.isLoggedIn()) {
-            JButton delete = new JButton("Delete");
-            delete.setToolTipText("Delete this quiz and all its attempts");
-            delete.addActionListener(e -> deleteDialog(quiz));
-            actions.add(delete);
-        }
+        actions.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
+                UIManager.getColor("Component.borderColor")));
         card.add(actions, "growx, gaptop 12");
         card.setBorder(BorderFactory.createLineBorder(UIManager.getColor("Component.borderColor")));
         body.add(card, "growx");

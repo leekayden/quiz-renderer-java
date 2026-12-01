@@ -7,22 +7,23 @@ import com.kayde.quizrenderer.core.quiz.Grades;
 import com.kayde.quizrenderer.ui.AppContext;
 import com.kayde.quizrenderer.ui.AttemptFlow;
 import com.kayde.quizrenderer.ui.MainFrame;
-import com.kayde.quizrenderer.ui.components.Badges;
+import com.kayde.quizrenderer.ui.UiMetrics;
 import com.kayde.quizrenderer.ui.components.Tasks;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
 import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
+import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
-/**
- * Dashboard (web parity): welcome, assignments (optional/archived badges,
- * due-soon/overdue colors), recent attempts, grading scale, uplinked chips.
- */
+/** Desktop dashboard for assignments, recent work, and grading reference. */
 public class DashboardView extends JPanel implements MainFrame.Refreshable {
 
     private static final DateTimeFormatter SHORT_DATE =
@@ -37,7 +38,7 @@ public class DashboardView extends JPanel implements MainFrame.Refreshable {
     public DashboardView(MainFrame frame, AppContext ctx) {
         this.frame = frame;
         this.ctx = ctx;
-        setLayout(new MigLayout("fill, insets 20", "[grow]"));
+        setLayout(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET, "[grow]"));
         JScrollPane scroll = new JScrollPane(body);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(24);
@@ -76,96 +77,160 @@ public class DashboardView extends JPanel implements MainFrame.Refreshable {
         List<AssignmentDao.UplinkRow> uplinks = (List<AssignmentDao.UplinkRow>) data[2];
 
         body.removeAll();
-        body.add(Tasks.heading("Welcome back, " + ctx.user().displayName(), 18f), "wrap 2");
-        body.add(Tasks.muted("Here's what's on your plate."), "wrap 12");
+        body.add(Tasks.heading("Welcome back, " + ctx.user().displayName(), 20f), "wrap 2");
+        body.add(Tasks.muted("Your assignments and recent quiz activity."), "wrap 12");
 
         // ── assignments ───────────────────────────────────────────────
-        body.add(Tasks.heading("Assignments", 13f), "wrap 6");
+        body.add(sectionHeader("Assignments", "All quizzes",
+                () -> frame.showView(MainFrame.View.QUIZZES)), "growx, wrap 6");
         if (assignments.isEmpty()) {
-            body.add(dashed("No assignments yet."), "growx, wrap 10");
+            body.add(Tasks.muted("No assignments yet."), "growx, wrap 10");
         } else {
-            JPanel grid = new JPanel(new MigLayout("fillx, wrap 2, gapy 8", "[grow][grow]"));
-            for (AssignmentDao.AssignmentRow a : assignments) {
-                JPanel card = new JPanel(new MigLayout("fillx, wrap 1, insets 12", "[grow]"));
-                card.setBorder(BorderFactory.createLineBorder(
-                        UIManager.getColor("Component.borderColor")));
-                boolean archived = a.quizId() != null && a.quizExpiresAt() != null
-                        && Expiry.isExpired(Instant.parse(a.quizExpiresAt()));
-
-                JPanel top = new JPanel(new MigLayout("insets 0", "[grow]"));
-                top.setOpaque(false);
-                top.add(new JLabel(a.quizTitle() != null ? a.quizTitle()
-                        : (a.groupName() != null ? a.groupName() : "Unknown")) {{
-                    setFont(getFont().deriveFont(Font.BOLD, 13f));
-                }});
-                if (archived) top.add(Badges.muted("▣ archived"), "gapleft push, wrap");
-                if (a.isOptional()) top.add(Badges.muted("optional"), "gapleft push, wrap");
-                card.add(top, "growx");
-
-                JPanel meta = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-                meta.setOpaque(false);
-                if (a.dueAt() != null) {
-                    boolean overdue = a.dueAt().isBefore(Instant.now());
-                    boolean soon = !overdue
-                            && a.dueAt().isBefore(Instant.now().plusSeconds(48 * 3600));
-                    JLabel due = new JLabel((overdue ? "Overdue: " : "Due ")
-                            + SHORT_DATE.format(a.dueAt().atZone(ZoneId.systemDefault())));
-                    if (overdue) due.setForeground(ThemeManager.danger());
-                    else if (soon) due.setForeground(ThemeManager.warning());
-                    meta.add(due);
+            AssignmentTableModel model = new AssignmentTableModel(assignments);
+            JTable table = new JTable(model);
+            table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            table.setAutoCreateRowSorter(true);
+            table.setFillsViewportHeight(true);
+            table.setRowHeight(Math.max(28, table.getRowHeight()));
+            table.getAccessibleContext().setAccessibleName("Assignments");
+            table.getAccessibleContext().setAccessibleDescription(
+                    "Select an assignment and activate Open assignment to continue.");
+            table.getColumnModel().getColumn(0).setPreferredWidth(340);
+            table.getColumnModel().getColumn(1).setPreferredWidth(90);
+            table.getColumnModel().getColumn(2).setPreferredWidth(180);
+            table.getColumnModel().getColumn(3).setPreferredWidth(150);
+            table.getColumnModel().getColumn(2).setCellRenderer(new DefaultTableCellRenderer() {
+                @Override
+                public Component getTableCellRendererComponent(JTable source, Object value,
+                                                              boolean selected, boolean focus,
+                                                              int row, int column) {
+                    super.getTableCellRendererComponent(source, value, selected, focus, row, column);
+                    if (value instanceof DueDisplay due) {
+                        setText(due.label());
+                        if (!selected) {
+                            setForeground(due.urgency() < 0 ? ThemeManager.danger()
+                                    : due.urgency() > 0 ? ThemeManager.warning()
+                                    : source.getForeground());
+                        }
+                    }
+                    return this;
                 }
-                if (a.quizId() != null) {
-                    meta.add(Tasks.linkLike("open", () -> frame.openQuizDetail(a.quizId())));
-                } else if (a.groupId() != null) {
-                    meta.add(Tasks.linkLike("browse group", () -> frame.showQuizzesFiltered(null, a.groupId())));
+            });
+            JButton open = new JButton("Open assignment");
+            open.setEnabled(false);
+            table.getSelectionModel().addListSelectionListener(e ->
+                    open.setEnabled(!e.getValueIsAdjusting() && table.getSelectedRow() >= 0));
+            Runnable openSelected = () -> openAssignment(table, assignments);
+            open.addActionListener(e -> openSelected.run());
+            table.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
+                        openSelected.run();
+                    }
                 }
-                card.add(meta, "growx, gaptop 4");
-                grid.add(card, "growx");
-            }
-            body.add(grid, "growx, wrap 12");
+            });
+            table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                    .put(KeyStroke.getKeyStroke("ENTER"), "openSelectedAssignment");
+            table.getActionMap().put("openSelectedAssignment", new AbstractAction() {
+                @Override
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    openSelected.run();
+                }
+            });
+            JPanel assignmentSection = new JPanel(new MigLayout(
+                    "fillx, wrap 1, insets 0, gapy 6", "[grow]"));
+            JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+            actionRow.setOpaque(false);
+            actionRow.add(open);
+            assignmentSection.add(actionRow, "growx");
+            JScrollPane scroll = new JScrollPane(table);
+            scroll.setBorder(BorderFactory.createLineBorder(
+                    UIManager.getColor("Component.borderColor")));
+            assignmentSection.add(scroll, "growx, h 190!");
+            body.add(assignmentSection, "growx, wrap 12");
         }
 
         // ── recent attempts ───────────────────────────────────────────
-        body.add(Tasks.heading("Recent Attempts", 13f), "wrap 6");
+        body.add(sectionHeader("Recent Attempts", "View all",
+                () -> frame.showView(MainFrame.View.ATTEMPTS)), "growx, wrap 6");
         if (attempts.isEmpty()) {
             body.add(Tasks.muted("No attempts yet."), "wrap 12");
         } else {
-            JPanel list = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
-            list.setBorder(BorderFactory.createLineBorder(
+            AttemptTableModel model = new AttemptTableModel(attempts);
+            JTable table = new JTable(model);
+            table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            table.setAutoCreateRowSorter(true);
+            table.setFillsViewportHeight(true);
+            table.setRowHeight(Math.max(28, table.getRowHeight()));
+            table.getAccessibleContext().setAccessibleName("Recent attempts");
+            table.getAccessibleContext().setAccessibleDescription(
+                    "Select an attempt and activate Open attempt to review or resume it.");
+            table.getColumnModel().getColumn(0).setPreferredWidth(340);
+            table.getColumnModel().getColumn(1).setPreferredWidth(120);
+            table.getColumnModel().getColumn(2).setPreferredWidth(120);
+            table.getColumnModel().getColumn(3).setPreferredWidth(180);
+            table.getColumnModel().getColumn(2).setCellRenderer(new DefaultTableCellRenderer() {
+                @Override
+                public Component getTableCellRendererComponent(JTable source, Object value,
+                                                              boolean selected, boolean focus,
+                                                              int row, int column) {
+                    super.getTableCellRendererComponent(source, value, selected, focus, row, column);
+                    setHorizontalAlignment(SwingConstants.RIGHT);
+                    if (value instanceof Number number) {
+                        double score = number.doubleValue();
+                        setText(String.format("%.0f%% · %s", score, Grades.forScore(score).grade()));
+                    } else {
+                        setText("—");
+                    }
+                    return this;
+                }
+            });
+            table.getColumnModel().getColumn(3).setCellRenderer(new DefaultTableCellRenderer() {
+                @Override
+                public Component getTableCellRendererComponent(JTable source, Object value,
+                                                              boolean selected, boolean focus,
+                                                              int row, int column) {
+                    super.getTableCellRendererComponent(source, value, selected, focus, row, column);
+                    setText(value instanceof Instant instant
+                            ? SHORT_DATE.format(instant.atZone(ZoneId.systemDefault()))
+                            : "Unknown date");
+                    return this;
+                }
+            });
+            JButton open = new JButton("Open attempt");
+            open.setEnabled(false);
+            table.getSelectionModel().addListSelectionListener(e ->
+                    open.setEnabled(!e.getValueIsAdjusting() && table.getSelectedRow() >= 0));
+            Runnable openSelected = () -> openAttempt(table, attempts);
+            open.addActionListener(e -> openSelected.run());
+            table.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
+                        openSelected.run();
+                    }
+                }
+            });
+            table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                    .put(KeyStroke.getKeyStroke("ENTER"), "openSelectedAttempt");
+            table.getActionMap().put("openSelectedAttempt", new AbstractAction() {
+                @Override
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    openSelected.run();
+                }
+            });
+            JPanel attemptSection = new JPanel(new MigLayout(
+                    "fillx, wrap 1, insets 0, gapy 6", "[grow]"));
+            JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+            actionRow.setOpaque(false);
+            actionRow.add(open);
+            attemptSection.add(actionRow, "growx");
+            JScrollPane scroll = new JScrollPane(table);
+            scroll.setBorder(BorderFactory.createLineBorder(
                     UIManager.getColor("Component.borderColor")));
-            for (AttemptDao.AttemptListRow a : attempts) {
-                JPanel row = new JPanel(new MigLayout("fillx, insets 8 14", "[grow][]"));
-                row.setOpaque(false);
-                if (a != attempts.get(0)) {
-                    row.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
-                            UIManager.getColor("Component.borderColor")));
-                }
-                JPanel left = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
-                left.setOpaque(false);
-                left.add(new JLabel(a.quizTitle()));
-                Instant when = a.submittedAt() != null ? a.submittedAt() : a.startedAt();
-                left.add(Tasks.muted(SHORT_DATE.format(when.atZone(ZoneId.systemDefault()))
-                        + ("IN_PROGRESS".equals(a.status()) ? " · in progress" : "")));
-                row.add(left, "growx");
-                if (a.score() != null) {
-                    Grades.GradeBand g = Grades.forScore(a.score());
-                    row.add(Badges.pill(String.format("%.0f%% · %s", a.score(), g.grade()), g.color()));
-                    String attemptId = a.id();
-                    row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                    row.addMouseListener(new java.awt.event.MouseAdapter() {
-                        @Override
-                        public void mouseClicked(java.awt.event.MouseEvent e) {
-                            frame.openAttemptReview(attemptId);
-                        }
-                    });
-                } else if ("IN_PROGRESS".equals(a.status())) {
-                    String quizId = a.quizId();
-                    String attemptId = a.id();
-                    row.add(Tasks.linkLike("resume", () -> AttemptFlow.open(frame, ctx, quizId, attemptId)));
-                }
-                list.add(row, "growx");
-            }
-            body.add(list, "growx, wrap 12");
+            attemptSection.add(scroll, "growx, h 210!");
+            body.add(attemptSection, "growx, wrap 12");
         }
 
         // ── grading scale ─────────────────────────────────────────────
@@ -193,7 +258,8 @@ public class DashboardView extends JPanel implements MainFrame.Refreshable {
 
         // ── uplinked ──────────────────────────────────────────────────
         if (!uplinks.isEmpty()) {
-            body.add(Tasks.heading("Uplinked for Offline", 13f), "wrap 6");
+            body.add(sectionHeader("Uplinked for Offline", "Manage",
+                    () -> frame.showView(MainFrame.View.UPLINK)), "growx, wrap 6");
             JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             chips.setOpaque(false);
             for (AssignmentDao.UplinkRow u : uplinks) {
@@ -207,12 +273,169 @@ public class DashboardView extends JPanel implements MainFrame.Refreshable {
         body.repaint();
     }
 
-    private static JComponent dashed(String text) {
-        JLabel l = Tasks.muted(text);
-        l.setBorder(BorderFactory.createDashedBorder(
-                UIManager.getColor("Component.borderColor")));
-        l.setPreferredSize(new Dimension(0, 60));
-        l.setHorizontalAlignment(SwingConstants.CENTER);
-        return l;
+    private void openAssignment(JTable table, List<AssignmentDao.AssignmentRow> assignments) {
+        int selected = table.getSelectedRow();
+        if (selected < 0) return;
+        AssignmentDao.AssignmentRow assignment =
+                assignments.get(table.convertRowIndexToModel(selected));
+        if (assignment.quizId() != null) {
+            frame.openQuizDetail(assignment.quizId());
+        } else if (assignment.groupId() != null) {
+            frame.showQuizzesFiltered(null, assignment.groupId());
+        }
+    }
+
+    private void openAttempt(JTable table, List<AttemptDao.AttemptListRow> attempts) {
+        int selected = table.getSelectedRow();
+        if (selected < 0) return;
+        AttemptDao.AttemptListRow attempt = attempts.get(table.convertRowIndexToModel(selected));
+        if (attempt.score() != null) {
+            frame.openAttemptReview(attempt.id());
+        } else if ("IN_PROGRESS".equals(attempt.status())) {
+            AttemptFlow.open(frame, ctx, attempt.quizId(), attempt.id());
+        } else {
+            frame.openQuizDetail(attempt.quizId());
+        }
+    }
+
+    private static String displayStatus(String status) {
+        String text = status.toLowerCase().replace('_', ' ');
+        return Character.toUpperCase(text.charAt(0)) + text.substring(1);
+    }
+
+    private static DueDisplay dueDisplay(AssignmentDao.AssignmentRow assignment) {
+        Instant dueAt = assignment.dueAt();
+        if (dueAt == null) return new DueDisplay(null, "—", 0);
+        Instant now = Instant.now();
+        boolean overdue = dueAt.isBefore(now);
+        boolean soon = !overdue && dueAt.isBefore(now.plusSeconds(48 * 3600));
+        String prefix = overdue ? "Overdue · " : soon ? "Due soon · " : "Due · ";
+        return new DueDisplay(dueAt,
+                prefix + SHORT_DATE.format(dueAt.atZone(ZoneId.systemDefault())),
+                overdue ? -1 : soon ? 1 : 0);
+    }
+
+    private record DueDisplay(Instant dueAt, String label, int urgency)
+            implements Comparable<DueDisplay> {
+        @Override
+        public int compareTo(DueDisplay other) {
+            if (dueAt == null) return other.dueAt == null ? 0 : 1;
+            if (other.dueAt == null) return -1;
+            return dueAt.compareTo(other.dueAt);
+        }
+    }
+
+    private static final class AssignmentTableModel extends AbstractTableModel {
+        private static final String[] COLUMNS = {"Assignment", "Type", "Due", "Status"};
+        private final List<AssignmentDao.AssignmentRow> rows;
+
+        AssignmentTableModel(List<AssignmentDao.AssignmentRow> rows) {
+            this.rows = List.copyOf(rows);
+        }
+
+        @Override
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return COLUMNS.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return COLUMNS[column];
+        }
+
+        @Override
+        public Class<?> getColumnClass(int column) {
+            return column == 2 ? DueDisplay.class : String.class;
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            AssignmentDao.AssignmentRow assignment = rows.get(rowIndex);
+            return switch (columnIndex) {
+                case 0 -> assignment.quizTitle() != null ? assignment.quizTitle()
+                        : assignment.groupName() != null ? assignment.groupName() : "Unknown";
+                case 1 -> assignment.quizId() != null ? "Quiz" : "Group";
+                case 2 -> dueDisplay(assignment);
+                case 3 -> {
+                    boolean archived = assignment.quizId() != null
+                            && assignment.quizExpiresAt() != null
+                            && Expiry.isExpired(Instant.parse(assignment.quizExpiresAt()));
+                    if (archived && assignment.isOptional()) yield "Archived · optional";
+                    if (archived) yield "Archived";
+                    yield assignment.isOptional() ? "Optional" : "Required";
+                }
+                default -> throw new IndexOutOfBoundsException(
+                        "Unknown assignment column: " + columnIndex);
+            };
+        }
+    }
+
+    private static final class AttemptTableModel extends AbstractTableModel {
+        private static final String[] COLUMNS = {"Quiz", "Status", "Score", "Date"};
+        private final List<AttemptDao.AttemptListRow> rows;
+
+        AttemptTableModel(List<AttemptDao.AttemptListRow> rows) {
+            this.rows = List.copyOf(rows);
+        }
+
+        @Override
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return COLUMNS.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return COLUMNS[column];
+        }
+
+        @Override
+        public Class<?> getColumnClass(int column) {
+            return switch (column) {
+                case 2 -> Double.class;
+                case 3 -> Instant.class;
+                default -> String.class;
+            };
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            AttemptDao.AttemptListRow attempt = rows.get(rowIndex);
+            Instant when = attempt.submittedAt() != null
+                    ? attempt.submittedAt() : attempt.startedAt();
+            return switch (columnIndex) {
+                case 0 -> attempt.quizTitle();
+                case 1 -> displayStatus(attempt.status());
+                case 2 -> attempt.score();
+                case 3 -> when;
+                default -> throw new IndexOutOfBoundsException(
+                        "Unknown attempt column: " + columnIndex);
+            };
+        }
+    }
+
+    /** Desktop section heading with an optional secondary action. */
+    private JPanel sectionHeader(String title, String linkLabel, Runnable action) {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setOpaque(false);
+        p.add(Tasks.heading(title, 13f), BorderLayout.WEST);
+        if (action != null) {
+            JButton link = Tasks.linkLike(linkLabel, action);
+            link.setFont(link.getFont().deriveFont(11.5f));
+            JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+            wrap.setOpaque(false);
+            wrap.add(link);
+            p.add(wrap, BorderLayout.EAST);
+        }
+        return p;
     }
 }

@@ -46,19 +46,27 @@ public final class LoginFrame extends JFrame {
     private void buildUi() {
         JPanel root = new JPanel(new MigLayout("fill, insets 24, wrap 1", "[430!]"));
 
-        JLabel title = Tasks.heading("Quiz Renderer", 20f);
-        JLabel subtitle = Tasks.muted("Sign in to your account, or continue as a guest.");
+        JLabel title = Tasks.heading("Welcome to Quiz Renderer", 20f);
+        JLabel subtitle = Tasks.muted("Sign in to save attempts, or continue as a guest.");
+        statusLabel.getAccessibleContext().setAccessibleName("Sign-in status");
 
-        // ── login / register card ────────────────────────────────────────
         JPanel form = new JPanel(new MigLayout("insets 0, wrap 2, hidemode 3", "[][grow]"));
         nameField.setToolTipText("Shown on your attempts");
 
-        form.add(new JLabel("Name:"), "cell 0 0");
+        JLabel nameLabel = new JLabel("Name:");
+        nameLabel.setLabelFor(nameField);
+        JLabel emailLabel = new JLabel("Email:");
+        emailLabel.setLabelFor(emailField);
+        JLabel passwordLabel = new JLabel("Password:");
+        passwordLabel.setLabelFor(passwordField);
+        form.add(nameLabel, "cell 0 0");
         form.add(nameField, "cell 1 0, growx");
-        form.add(new JLabel("Email:"), "cell 0 1");
+        form.add(emailLabel, "cell 0 1");
         form.add(emailField, "cell 1 1, growx");
-        form.add(new JLabel("Password:"), "cell 0 2");
+        form.add(passwordLabel, "cell 0 2");
         form.add(passwordField, "cell 1 2, growx");
+        emailField.getAccessibleContext().setAccessibleName("Email address");
+        passwordField.getAccessibleContext().setAccessibleName("Password");
 
         nameField.setVisible(false);
 
@@ -69,15 +77,24 @@ public final class LoginFrame extends JFrame {
         buttonRow.add(toggle, "alignx center");
         form.add(buttonRow, "span 2, growx, gaptop 10");
 
-        // Handoff link: paste a /handoff/<token> URL from a source app.
         JPanel handoff = new JPanel(new MigLayout("insets 12 0 0 0, wrap 1", "[grow]"));
         JTextField handoffUrl = new JTextField();
+        handoffUrl.getAccessibleContext().setAccessibleName("Source app handoff URL");
+        handoffUrl.setToolTipText("Paste the full handoff URL provided by a source app.");
         JButton handoffGo = new JButton("Use handoff link");
-        handoff.add(Tasks.muted("Sign in with a handoff link from a source app (paste the URL):"));
+        handoff.add(Tasks.muted("Paste the full handoff URL provided by a source app."));
         JPanel hRow = new JPanel(new MigLayout("insets 0, wrap 2", "[grow][]"));
         hRow.add(handoffUrl, "growx");
         hRow.add(handoffGo);
         handoff.add(hRow);
+        handoff.setVisible(false);
+        JToggleButton handoffToggle = new JToggleButton("Use a handoff link");
+        handoffToggle.putClientProperty("JButton.buttonType", "flat");
+        handoffToggle.setToolTipText("Sign in using a link from a source app");
+        handoffToggle.addActionListener(e -> {
+            handoff.setVisible(handoffToggle.isSelected());
+            pack();
+        });
         handoffGo.addActionListener(e -> {
             String url = handoffUrl.getText().trim();
             if (url.isEmpty()) return;
@@ -89,7 +106,6 @@ public final class LoginFrame extends JFrame {
             useHandoff(url.substring(i + "/handoff/".length()));
         });
 
-        // ── guest / footer ───────────────────────────────────────────────
         JButton guest = new JButton("Continue as Guest");
         guest.setToolTipText("Browse and take quizzes; attempts are not saved");
         guest.addActionListener(e -> {
@@ -99,7 +115,7 @@ public final class LoginFrame extends JFrame {
             dispose();
         });
         JButton google = new JButton("Sign in with Google");
-        google.setToolTipText("Opens your browser; needs the desktop-oauth-bridge route on the web app");
+        google.setToolTipText("Continue securely in your browser");
         google.addActionListener(e -> {
             setStatus("Waiting for browser sign-in…", false);
             google.setEnabled(false);
@@ -129,11 +145,12 @@ public final class LoginFrame extends JFrame {
         root.add(title, "alignx center");
         root.add(subtitle, "alignx center, wrap 8");
         root.add(form, "growx");
-        root.add(handoff, "growx");
         root.add(statusLabel, "growx, gaptop 6");
         root.add(new JSeparator(), "growx, gaptop 10");
         root.add(google, "growx, gaptop 10");
         root.add(guest, "growx, gaptop 6");
+        root.add(handoffToggle, "alignx center, gaptop 4");
+        root.add(handoff, "growx");
 
         setContentPane(root);
         getRootPane().setDefaultButton(primaryButton);

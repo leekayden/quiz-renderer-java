@@ -2,23 +2,18 @@ package com.kayde.quizrenderer.core.auth;
 
 import com.kayde.quizrenderer.core.config.AppConfig;
 import com.kayde.quizrenderer.core.db.Database;
-import com.kayde.quizrenderer.core.util.Json;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
@@ -87,46 +82,13 @@ public final class DesktopOAuth {
         server.start();
 
         try {
-            // Ask the web app where to send the browser.
-            String callbackPath = "/desktop/oauth-callback?port=" + port + "&state=" + state;
-            String body = Json.write(Map.of("provider", "google", "callbackURL", callbackPath));
-            HttpRequest request = HttpRequest.newBuilder(
-                            URI.create(config.webBaseUrl() + "/api/auth/sign-in/social"))
-                    .timeout(Duration.ofSeconds(15))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                    .build();
-            HttpResponse<String> response;
-            try {
-                response = HttpClient.newBuilder()
-                        .connectTimeout(Duration.ofSeconds(10))
-                        .build()
-                        .send(request, HttpResponse.BodyHandlers.ofString());
-            } catch (java.net.ConnectException | java.net.http.HttpConnectTimeoutException
-                     | java.net.UnknownHostException unreachable) {
-                return new Result(null, "Could not reach the web app at "
-                        + config.webBaseUrl() + ".\n\nGoogle sign-in needs the deployed Quiz "
-                        + "Renderer web app:\n"
-                        + "  1. Start it locally (cd quiz-renderer && yarn dev), or set web.baseUrl "
-                        + "in ~/.quiz-renderer-java/config.properties to its deployed URL\n"
-                        + "  2. Deploy the web repo's desktop-oauth-bridge branch\n\n"
-                        + "Email/password sign-in works regardless.");
-            }
-            if (response.statusCode() >= 300) {
-                return new Result(null, "The web app rejected the sign-in request (HTTP "
-                        + response.statusCode() + "). Is the companion route deployed?");
-            }
-            var json = Json.mapper().readTree(response.body());
-            String url = json.path("url").asText(null);
-            if (url == null) {
-                return new Result(null, "Unexpected response from the web app.");
-            }
-
             if (!java.awt.Desktop.isDesktopSupported()
                     || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
                 return new Result(null, "Cannot open a browser on this system.");
             }
-            java.awt.Desktop.getDesktop().browse(URI.create(url));
+            URI startUrl = URI.create(config.webBaseUrl() + "/desktop/oauth-start?port="
+                    + port + "&state=" + state);
+            java.awt.Desktop.getDesktop().browse(startUrl);
 
             // Wait up to 5 minutes for the browser round-trip.
             if (!done.await(5, TimeUnit.MINUTES)) {
