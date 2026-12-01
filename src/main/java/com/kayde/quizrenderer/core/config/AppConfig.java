@@ -94,6 +94,10 @@ public final class AppConfig {
         return THEME_DARK.equals(get("theme", THEME_LIGHT)) ? THEME_DARK : THEME_LIGHT;
     }
 
+    public boolean checkUpdatesOnStart() {
+        return Boolean.parseBoolean(get("updates.checkOnStart", "true"));
+    }
+
     public void setTheme(String theme) {
         props.setProperty("theme", theme);
         persist();

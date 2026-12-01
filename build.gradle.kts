@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.kayde"
-version = "0.1.0"
+version = providers.gradleProperty("appVersion").getOrElse("0.1.0")
 
 repositories {
     mavenCentral()
@@ -58,16 +58,59 @@ tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
 }
 
+tasks.withType<Jar>().configureEach {
+    manifest.attributes["Implementation-Version"] = project.version.toString()
+}
+
 // ── Packaging ────────────────────────────────────────────────────────────────
 // Fat JAR:     gradlew shadowJar  → build/libs/quiz-renderer-java-<v>-all.jar
 //              java -jar build/libs/quiz-renderer-java-<v>-all.jar
 // Installer:   gradlew jpackageInstaller → build/installer/quiz-renderer-java-<v>.exe
 val jpackageInput = layout.buildDirectory.dir("jpackage-input")
+val appImageDirectory = layout.buildDirectory.dir("app-image")
 
 tasks.register<Copy>("prepareJpackageInput") {
     dependsOn(tasks.named("shadowJar"))
+    doFirst {
+        delete(jpackageInput)
+    }
     from(tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar").flatMap { it.archiveFile })
     into(jpackageInput)
+}
+
+tasks.register<Exec>("jpackageAppImage") {
+    dependsOn("prepareJpackageInput")
+    group = "distribution"
+    description = "Builds a Windows app image for in-place updates."
+    doFirst {
+        val dest = appImageDirectory.get().asFile
+        delete(dest)
+        dest.mkdirs()
+        val input = jpackageInput.get().asFile
+        val jarName = input.listFiles()?.firstOrNull { it.extension == "jar" }?.name
+            ?: throw GradleException("fat jar not found in $input")
+        commandLine(
+            "jpackage",
+            "--type", "app-image",
+            "--name", "quiz-renderer-java",
+            "--app-version", version.toString(),
+            "--input", input.absolutePath,
+            "--main-jar", jarName,
+            "--main-class", application.mainClass.get(),
+            "--dest", dest.absolutePath
+        )
+    }
+}
+
+tasks.register<Zip>("appUpdateZip") {
+    dependsOn("jpackageAppImage")
+    group = "distribution"
+    description = "Creates the Windows app-image archive consumed by the in-app updater."
+    from(appImageDirectory.map { it.dir("quiz-renderer-java") })
+    archiveFileName.set("quiz-renderer-java-${project.version}-windows-x64.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("distributions"))
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
 }
 
 tasks.register<Exec>("jpackageInstaller") {

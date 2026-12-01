@@ -1,23 +1,34 @@
 package com.kayde.quizrenderer.ui;
 
+import com.kayde.quizrenderer.App;
+import com.kayde.quizrenderer.core.config.AppConfig;
 import com.kayde.quizrenderer.core.db.Database;
+import com.kayde.quizrenderer.core.update.GitHubUpdater;
 import com.kayde.quizrenderer.ui.components.Tasks;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
 import com.kayde.quizrenderer.ui.views.AttemptReviewView;
 import com.kayde.quizrenderer.ui.views.QuizDetailView;
 import net.miginfocom.swing.MigLayout;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowEvent;
+import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
 /** Native desktop shell with persistent navigation, menus, and connection status. */
 public final class MainFrame extends JFrame {
+
+    private static final Logger LOG = LoggerFactory.getLogger(MainFrame.class);
 
     public enum View {
         DASHBOARD("Dashboard"),
@@ -56,7 +67,14 @@ public final class MainFrame extends JFrame {
     private JPanel navigationPanel;
     private JToggleButton themeButton;
     private JCheckBoxMenuItem themeMenuItem;
+    private final GitHubUpdater updater = new GitHubUpdater();
     private final JLabel statusBar = new JLabel(" ");
+    private JLabel updateStatus;
+    private JButton updateButton;
+    private JMenuItem updateMenuItem;
+    private GitHubUpdater.Release availableRelease;
+    private boolean updateCheckRunning;
+    private boolean updateDownloadRunning;
     private View current;
 
     public MainFrame(AppContext ctx) {
@@ -156,6 +174,7 @@ public final class MainFrame extends JFrame {
         installNavigationShortcuts();
         checkConnection();
         showView(ctx.isLoggedIn() ? View.DASHBOARD : View.QUIZZES);
+        if (ctx.config.checkUpdatesOnStart()) checkForUpdates(false);
     }
 
     private JPanel buildSidebar() {
@@ -201,6 +220,18 @@ public final class MainFrame extends JFrame {
         themeButton.getAccessibleContext().setAccessibleDescription("Toggle the application color theme");
         themeButton.addActionListener(e -> setTheme(themeButton.isSelected()));
         sidebarFooter.add(themeButton, "growx, wrap");
+
+        updateStatus = Tasks.muted("Version " + App.VERSION);
+        updateStatus.setToolTipText("Installed application version and update status");
+        sidebarFooter.add(updateStatus, "growx, wrap");
+        updateButton = new JButton("Check for updates");
+        updateButton.setToolTipText("Check GitHub for a newer Quiz Renderer release");
+        updateButton.addActionListener(e -> {
+            if (availableRelease == null) checkForUpdates(true);
+            else promptToInstallUpdate();
+        });
+        sidebarFooter.add(updateButton, "growx, wrap");
+
         if (ctx.isLoggedIn()) {
             JButton logout = new JButton("Sign out");
             logout.putClientProperty("JButton.buttonType", "flat");
@@ -257,11 +288,167 @@ public final class MainFrame extends JFrame {
         JMenuItem docs = new JMenuItem("Documentation");
         docs.addActionListener(e -> showView(View.DOCS));
         help.add(docs);
+        help.addSeparator();
+        updateMenuItem = new JMenuItem("Check for updates");
+        updateMenuItem.addActionListener(e -> {
+            if (availableRelease == null) checkForUpdates(true);
+            else promptToInstallUpdate();
+        });
+        help.add(updateMenuItem);
 
         menuBar.add(file);
         menuBar.add(view);
         menuBar.add(help);
         return menuBar;
+    }
+
+    private void checkForUpdates(boolean announceWhenCurrent) {
+        if (updateCheckRunning || updateDownloadRunning) return;
+        if (GitHubUpdater.installationRoot().isEmpty()) {
+            if (announceWhenCurrent) {
+                JOptionPane.showMessageDialog(this,
+                        "In-place updates are available from the installed Windows app.",
+                        "Check for updates", JOptionPane.INFORMATION_MESSAGE);
+            }
+            return;
+        }
+
+        updateCheckRunning = true;
+        setUpdateControlsEnabled(false);
+        if (announceWhenCurrent) updateStatus.setText("Checking for updates…");
+        new SwingWorker<Optional<GitHubUpdater.Release>, Void>() {
+            @Override
+            protected Optional<GitHubUpdater.Release> doInBackground() throws Exception {
+                return updater.latestAvailable(App.VERSION);
+            }
+
+            @Override
+            protected void done() {
+                updateCheckRunning = false;
+                setUpdateControlsEnabled(true);
+                try {
+                    availableRelease = get().orElse(null);
+                    if (availableRelease == null) {
+                        updateStatus.setText("Version " + App.VERSION);
+                        updateButton.setText("Check for updates");
+                        updateMenuItem.setText("Check for updates");
+                        if (announceWhenCurrent) {
+                            JOptionPane.showMessageDialog(MainFrame.this,
+                                    "You are using the latest available version.",
+                                    "No updates available", JOptionPane.INFORMATION_MESSAGE);
+                        }
+                    } else {
+                        updateStatus.setText("Update available: " + availableRelease.tag());
+                        updateButton.setText("Restart & update");
+                        updateMenuItem.setText("Update available: " + availableRelease.tag());
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    updateCheckFailed(e, announceWhenCurrent);
+                } catch (ExecutionException e) {
+                    updateCheckFailed(e.getCause(), announceWhenCurrent);
+                }
+            }
+        }.execute();
+    }
+
+    private void updateCheckFailed(Throwable error, boolean announce) {
+        LOG.warn("GitHub update check failed", error);
+        if (availableRelease == null) updateStatus.setText("Version " + App.VERSION);
+        if (announce) {
+            JOptionPane.showMessageDialog(this,
+                    "Could not check for updates:\n" + errorMessage(error),
+                    "Update check failed", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void promptToInstallUpdate() {
+        GitHubUpdater.Release release = availableRelease;
+        if (release == null || updateDownloadRunning) return;
+
+        JPanel message = new JPanel(new BorderLayout(0, 8));
+        message.add(new JLabel("Version " + release.tag()
+                + " is available. The app will close, update, and restart."), BorderLayout.NORTH);
+        if (!release.notes().isBlank()) {
+            JTextArea notes = new JTextArea(release.notes(), 9, 54);
+            notes.setEditable(false);
+            notes.setLineWrap(true);
+            notes.setWrapStyleWord(true);
+            notes.setCaretPosition(0);
+            message.add(new JScrollPane(notes), BorderLayout.CENTER);
+        }
+        int answer = JOptionPane.showConfirmDialog(this, message, "Update Quiz Renderer",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.INFORMATION_MESSAGE);
+        if (answer == JOptionPane.OK_OPTION) downloadAndApplyUpdate(release);
+    }
+
+    private void downloadAndApplyUpdate(GitHubUpdater.Release release) {
+        if (updateDownloadRunning) return;
+        updateDownloadRunning = true;
+        setUpdateControlsEnabled(false);
+        updateStatus.setText("Downloading " + release.tag());
+        updateButton.setText("Downloading 0%");
+        statusBar.setText("Downloading Quiz Renderer update…");
+
+        new SwingWorker<GitHubUpdater.PreparedUpdate, Integer>() {
+            @Override
+            protected GitHubUpdater.PreparedUpdate doInBackground() throws Exception {
+                return updater.downloadAndStage(release, this::publish);
+            }
+
+            @Override
+            protected void process(List<Integer> progressValues) {
+                int percent = progressValues.get(progressValues.size() - 1);
+                updateButton.setText("Downloading " + percent + "%");
+                statusBar.setText("Downloading Quiz Renderer update: " + percent + "%");
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    GitHubUpdater.PreparedUpdate prepared = get();
+                    updater.startApplier(prepared);
+                    updateStatus.setText("Update ready; restarting…");
+                    statusBar.setText("Update ready; restarting Quiz Renderer…");
+                    Timer restart = new Timer(1200, event -> {
+                        dispose();
+                        System.exit(0);
+                    });
+                    restart.setRepeats(false);
+                    restart.start();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    updateFailed(e);
+                } catch (ExecutionException e) {
+                    updateFailed(e.getCause());
+                } catch (IOException e) {
+                    updateFailed(e);
+                }
+            }
+        }.execute();
+    }
+
+    private void updateFailed(Throwable error) {
+        updateDownloadRunning = false;
+        setUpdateControlsEnabled(true);
+        updateStatus.setText("Update failed; you can retry");
+        updateButton.setText(availableRelease == null ? "Check for updates" : "Restart & update");
+        statusBar.setText("Update failed");
+        LOG.error("Quiz Renderer update failed", error);
+        JOptionPane.showMessageDialog(this,
+                "The update could not be prepared:\n" + errorMessage(error)
+                        + "\n\nAny staged files are retained in " + AppConfig.CONFIG_DIR.resolve("update")
+                        + ". If applying started, see apply.log there.",
+                "Update failed", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private void setUpdateControlsEnabled(boolean enabled) {
+        if (updateButton != null) updateButton.setEnabled(enabled);
+        if (updateMenuItem != null) updateMenuItem.setEnabled(enabled);
+    }
+
+    private static String errorMessage(Throwable error) {
+        return error == null || error.getMessage() == null ? "Unknown error." : error.getMessage();
     }
 
     private void setTheme(boolean dark) {

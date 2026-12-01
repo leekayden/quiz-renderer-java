@@ -33,7 +33,23 @@ compile and start the app.
 java -jar build/libs/quiz-renderer-java-*-all.jar
 
 ./gradlew jpackageInstaller    # Windows installer → build/installer/*.exe
+./gradlew appUpdateZip         # Windows app-image ZIP → build/distributions/*.zip
 ```
+
+## In-app updates
+
+The installed Windows app silently checks GitHub Releases at startup and
+provides a persistent update action in the sidebar and Help menu. Applying an
+update requires confirmation; the app downloads the Windows app-image ZIP,
+verifies GitHub's SHA-256 asset digest, then closes while a PowerShell helper
+copies the files and relaunches it. Development runs do not apply updates.
+
+The updater reads releases from `leekayden/quiz-renderer-java` without a
+credential. **The repository and its release assets must be public** for
+installed clients to reach GitHub's API. Pushing a `vMAJOR.MINOR.PATCH` tag
+starts the Windows release workflow, which builds and attaches the versioned
+app-image ZIP. The initial install remains the installer; later versions use
+the in-app updater.
 
 ## Features (web parity)
 
@@ -108,6 +124,7 @@ claims atomically. Merge/deploy that branch to enable the button.
 | `externalApps` | JSON like the web's `EXTERNAL_APPS` (webhook secrets) |
 | `theme` | `light` or `dark` |
 | `oauth.loopbackPort` | desktop OAuth callback port (default 43110) |
+| `updates.checkOnStart` | silently check for updates at startup (default `true`) |
 
 Local state (offline store) lives next to the config as an H2 database.
 Credentials are never committed or logged.

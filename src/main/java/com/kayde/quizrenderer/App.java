@@ -20,7 +20,9 @@ import java.util.Map;
  */
 public final class App {
 
-    public static final String VERSION = "0.1.0";
+    public static final String VERSION = App.class.getPackage().getImplementationVersion() == null
+            ? "development"
+            : App.class.getPackage().getImplementationVersion();
 
     private static final String[] TABLES = {
             "User", "Session", "Account", "Verification", "Subject", "QuizGroup",
