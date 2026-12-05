@@ -1,80 +1,83 @@
 package com.kayde.quizrenderer.core.offline;
 
-import com.kayde.quizrenderer.core.db.AttemptDao;
-import com.kayde.quizrenderer.core.db.Database;
-import com.kayde.quizrenderer.core.db.QuizDao;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.kayde.quizrenderer.core.api.Api;
+import com.kayde.quizrenderer.core.api.ApiException;
+import com.kayde.quizrenderer.core.api.AttemptDao;
+import com.kayde.quizrenderer.core.api.QuizDao;
 import com.kayde.quizrenderer.core.quiz.QuizJson;
 import com.kayde.quizrenderer.core.quiz.Scoring;
+import com.kayde.quizrenderer.core.util.Json;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Offline mode: register UplinkEntry rows (server registry) + local copies
- * (H2), take quizzes from the local store, and sync finished attempts as
- * SYNCED_FROM_OFFLINE rows with re-scoring (web lib/uplink parity).
+ * Offline mode: keep local copies (H2) of quizzes the server has recorded as
+ * uplinked, take them without a connection, and upload finished attempts
+ * through the web app's sync route. The server re-scores each one and, for
+ * quizzes from an outside app, signs and sends the result itself.
  */
 public final class UplinkService {
 
     private final LocalStore store = new LocalStore();
 
-    /** Uplink a quiz: server row first (if online), then the local copy. */
-    public void uplink(String userId, String quizId) throws Exception {
-        QuizDao.QuizDetail detail = new QuizDao().findDetail(quizId);
-        if (detail == null) throw new IllegalArgumentException("Quiz not found");
-        if (Database.healthy()) {
-            try (Connection c = Database.connection();
-                 PreparedStatement st = c.prepareStatement("""
-                         INSERT INTO UplinkEntry (id, userId, quizId, uplinkAt)
-                         VALUES (?, ?, ?, ?)
-                         ON DUPLICATE KEY UPDATE uplinkAt = VALUES(uplinkAt)""")) {
-                st.setString(1, com.kayde.quizrenderer.core.auth.Cuid2.next());
-                st.setString(2, userId);
-                st.setString(3, quizId);
-                st.setTimestamp(4, Timestamp.from(Instant.now()));
-                st.executeUpdate();
-            }
+    /**
+     * The quizzes the server lets this user keep for offline use: public
+     * ones, ones assigned to them, and ones in an assigned group. Asking for
+     * any other quiz is refused, so the offline screen offers only these.
+     */
+    public List<QuizDao.QuizRow> eligibleQuizzes() throws ApiException {
+        List<QuizDao.QuizRow> out = new java.util.ArrayList<>();
+        for (JsonNode q : Api.get("/api/uplink/eligible").path("quizzes")) {
+            JsonNode json = q.path("jsonContent");
+            out.add(new QuizDao.QuizRow(
+                    Api.text(q, "id"), Api.text(q, "title"), Api.text(q, "description"),
+                    null, null, json.path("questions").size(), null, false, null, null,
+                    Api.instant(q, "expiresAt"), null, null, false, false));
         }
-        store.saveUplinkedQuiz(quizId, detail.row().title(), detail.jsonContent());
+        return out;
+    }
+
+    /** Uplink a quiz: the server records it and returns the copy to keep. */
+    public void uplink(String userId, String quizId) throws Exception {
+        JsonNode body = Api.post("/api/uplink", Map.of("quizId", quizId));
+        JsonNode quiz = body.path("quiz");
+        if (!quiz.isObject()) throw new IllegalArgumentException("Quiz not found");
+        store.saveUplinkedQuiz(userId, quizId, Api.text(quiz, "title"),
+                Json.write(quiz.path("jsonContent")));
     }
 
     public void removeUplink(String userId, String quizId) throws Exception {
-        store.deleteUplinkedQuiz(quizId);
-        if (Database.healthy()) {
-            try (Connection c = Database.connection();
-                 PreparedStatement st = c.prepareStatement(
-                         "DELETE FROM UplinkEntry WHERE userId = ? AND quizId = ?")) {
-                st.setString(1, userId);
-                st.setString(2, quizId);
-                st.executeUpdate();
-            }
+        store.deleteUplinkedQuiz(userId, quizId);
+        try {
+            Api.post("/api/uplink", Map.of("quizId", quizId, "pinned", false));
+        } catch (ApiException ignored) {
+            // The local copy is gone; the server drops its record next time
+            // this is attempted, and it is harmless meanwhile.
         }
     }
 
     /** Local copy for offline taking; null when not uplinked. */
-    public LocalStore.UplinkedQuiz localQuiz(String quizId) throws Exception {
-        return store.uplinkedQuizzes().stream()
+    public LocalStore.UplinkedQuiz localQuiz(String userId, String quizId) throws Exception {
+        return store.uplinkedQuizzes(userId).stream()
                 .filter(q -> q.quizId().equals(quizId)).findFirst().orElse(null);
     }
 
     /** Queue a finished offline attempt locally (scored offline for display). */
-    public String saveOfflineAttempt(String quizId, java.util.Map<String, Object> responses,
+    public String saveOfflineAttempt(String userId, String quizId, Map<String, Object> responses,
                                      QuizJson quiz, Instant submittedAt) throws Exception {
         Scoring.Score score = Scoring.scoreAttempt(quiz, responses);
-        return store.savePendingAttempt(quizId,
-                com.kayde.quizrenderer.core.util.Json.write(responses),
-                score.score(), submittedAt);
+        return store.savePendingAttempt(userId, quizId,
+                Json.write(responses), score.score(), submittedAt);
     }
 
     public record SyncStats(int synced, int failed) {}
 
-    /** Push all unsynced offline attempts; re-scored before writing. */
-    public SyncStats syncPending(String userId,
-                                 com.kayde.quizrenderer.core.external.DeliveryService delivery) throws Exception {
-        List<LocalStore.PendingAttempt> pending = store.unsyncedAttempts();
+    /** Push all of this user's unsynced offline attempts. */
+    public SyncStats syncPending(String userId) throws Exception {
+        List<LocalStore.PendingAttempt> pending = store.unsyncedAttempts(userId);
         int synced = 0;
         int failed = 0;
         AttemptDao attemptDao = new AttemptDao();
@@ -85,23 +88,13 @@ public final class UplinkService {
                 if (detail == null) throw new IllegalStateException("Quiz no longer exists");
                 QuizJson quiz = detail.quizJson();
                 var responses = LocalStore.parseResponses(p.responsesJson());
-                String attemptId = attemptDao.insertSynced(userId, p.quizId(), quiz, responses, p.submittedAt());
+                attemptDao.insertSynced(userId, p.quizId(), quiz, responses, p.submittedAt());
                 store.markSynced(p.localId());
-                if (delivery != null && detail.row().sourceApp() != null) {
-                    try {
-                        delivery.queueResultDelivery(attemptId);
-                    } catch (Exception ignored) {
-                    }
-                }
                 synced++;
             } catch (Exception e) {
                 failed++;
             }
         }
         return new SyncStats(synced, failed);
-    }
-
-    public SyncStats syncPending(String userId) throws Exception {
-        return syncPending(userId, null);
     }
 }

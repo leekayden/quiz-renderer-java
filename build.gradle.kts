@@ -24,10 +24,10 @@ val jacksonVersion = "2.18.2"
 dependencies {
     implementation("com.formdev:flatlaf:${flatlafVersion}")
     implementation("com.formdev:flatlaf-extras:${flatlafVersion}")
-    implementation("com.mysql:mysql-connector-j:9.3.0")
-    implementation("com.zaxxer:HikariCP:7.0.1")
+    // No database driver and no credential of any kind ships in this app:
+    // every read and write goes through the web app's API.
+    implementation("net.java.dev.jna:jna-platform:5.14.0")
     implementation("com.fasterxml.jackson.core:jackson-databind:${jacksonVersion}")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     implementation("org.commonmark:commonmark:0.24.0")
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
     implementation("org.scilab.forge:jlatexmath:1.0.7")
@@ -48,6 +48,9 @@ application {
 tasks.test {
     useJUnitPlatform()
     jvmArgs("-Dfile.encoding=UTF-8")
+    // Tests use their own app-data folder (config, saved session, offline
+    // store) so they never touch the one belonging to the real app.
+    systemProperty("qr.configDir", layout.buildDirectory.dir("test-app-data").get().asFile.absolutePath)
     testLogging {
         events("failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

@@ -4,8 +4,8 @@ import com.kayde.quizrenderer.core.i18n.I18n;
 
 import org.junit.jupiter.api.Test;
 
-import com.kayde.quizrenderer.core.db.AttemptDao;
-import com.kayde.quizrenderer.core.db.QuizDao;
+import com.kayde.quizrenderer.core.api.AttemptDao;
+import com.kayde.quizrenderer.core.api.QuizDao;
 import com.kayde.quizrenderer.ui.components.MarkdownPane;
 
 import javax.swing.AbstractButton;

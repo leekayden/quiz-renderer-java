@@ -1,9 +1,10 @@
 package com.kayde.quizrenderer.core.auth;
 
-import com.kayde.quizrenderer.core.i18n.I18n;
-
+import com.kayde.quizrenderer.core.api.Api;
+import com.kayde.quizrenderer.core.api.ApiException;
 import com.kayde.quizrenderer.core.config.AppConfig;
-import com.kayde.quizrenderer.core.db.Database;
+import com.kayde.quizrenderer.core.i18n.I18n;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.OutputStream;
@@ -12,39 +13,35 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.HexFormat;
 
 /**
- * Google OAuth desktop bridge (RFC 8252 loopback-redirect style):
+ * Google sign-in for the desktop app (RFC 8252 loopback-redirect style):
  *
  * <ol>
  *   <li>Start a loopback HTTP listener on 127.0.0.1 (config port).</li>
- *   <li>Ask the web app's Better Auth endpoint for the Google sign-in URL,
- *       with a callbackURL pointing at the companion route
- *       /desktop/oauth-callback (web repo) which knows our loopback port +
- *       state.</li>
- *   <li>Open the system browser; the user signs in with Google there.</li>
- *   <li>The companion route stores a one-time code in the shared
- *       Verification table and redirects the browser to
- *       http://127.0.0.1:port/callback?code=…&state=….</li>
- *   <li>We claim the code atomically in the DB and create a session for the
- *       linked user.</li>
+ *   <li>Open the system browser at the web app's /desktop/oauth-start route
+ *       with that port and a random state.</li>
+ *   <li>The user signs in with Google in the browser. The site stores a
+ *       one-time code and redirects the browser to
+ *       http://127.0.0.1:port/callback?code=…&amp;state=….</li>
+ *   <li>The app checks the state and exchanges the code for a session token
+ *       at the web app's /api/desktop/session route.</li>
  * </ol>
+ *
+ * <p>The browser's own session never leaves the browser, and this app holds
+ * nothing but the session token it was given.
  */
 public final class DesktopOAuth {
 
-    public record Result(String userId, String error) {
+    /** A finished pairing: the session token and the user it belongs to. */
+    public record Result(String token, JsonNode user, String error) {
         public boolean success() {
-            return userId != null;
+            return token != null;
         }
     }
 
@@ -52,7 +49,7 @@ public final class DesktopOAuth {
 
     private DesktopOAuth() {}
 
-    public static Result run(AppConfig config, AuthService auth) {
+    public static Result run(AppConfig config) {
         String state = randomToken(24);
         int port = config.loopbackPort();
 
@@ -60,7 +57,7 @@ public final class DesktopOAuth {
         try {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         } catch (Exception e) {
-            return new Result(null, I18n.tr("auth.oauthPort", port, e.getMessage()));
+            return new Result(null, null, I18n.tr("auth.oauthPort", port, e.getMessage()));
         }
 
         CountDownLatch done = new CountDownLatch(1);
@@ -86,60 +83,42 @@ public final class DesktopOAuth {
         try {
             if (!java.awt.Desktop.isDesktopSupported()
                     || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
-                return new Result(null, I18n.tr("auth.oauthNoBrowser"));
+                return new Result(null, null, I18n.tr("auth.oauthNoBrowser"));
             }
-            URI startUrl = URI.create(config.webBaseUrl() + "/desktop/oauth-start?port="
+            URI startUrl = URI.create(Api.baseUrl() + "/desktop/oauth-start?port="
                     + port + "&state=" + state);
             java.awt.Desktop.getDesktop().browse(startUrl);
 
             // Wait up to 5 minutes for the browser round-trip.
             if (!done.await(5, TimeUnit.MINUTES)) {
-                return new Result(null, "Sign-in timed out — no browser callback arrived.");
+                return new Result(null, null, "Sign-in timed out — no browser callback arrived.");
             }
             if (codeOut[0] == null) {
-                return new Result(null, I18n.tr("auth.oauthNoCode"));
+                return new Result(null, null, I18n.tr("auth.oauthNoCode"));
             }
             if (!state.equals(stateOut[0])) {
-                return new Result(null, I18n.tr("auth.oauthStateMismatch"));
+                return new Result(null, null, I18n.tr("auth.oauthStateMismatch"));
             }
-            String userId = claimCode(codeOut[0]);
-            if (userId == null) {
-                return new Result(null, I18n.tr("auth.oauthCodeInvalid"));
-            }
-            var login = auth.loginAs(userId, AuthService.METHOD_GOOGLE);
-            return login.success() ? new Result(userId, null) : new Result(null, login.error());
+            return exchange(codeOut[0], state);
         } catch (Exception e) {
-            return new Result(null, e.getMessage() == null ? e.toString() : e.getMessage());
+            return new Result(null, null, e.getMessage() == null ? e.toString() : e.getMessage());
         } finally {
             server.stop(1);
         }
     }
 
-    /**
-     * One-time code claim against the shared Verification table: atomic
-     * DELETE gated on expiry returns the stored userId exactly once.
-     */
-    private static String claimCode(String code) throws Exception {
-        String identifier = "desktop-oauth:" + code;
-        String userId;
-        try (Connection c = Database.connection();
-             PreparedStatement st = c.prepareStatement("""
-                     SELECT value, expiresAt FROM Verification
-                     WHERE identifier = ? AND expiresAt > ?""")) {
-            st.setString(1, identifier);
-            st.setTimestamp(2, Timestamp.from(Instant.now()));
-            try (ResultSet rs = st.executeQuery()) {
-                if (!rs.next()) return null;
-                userId = rs.getString("value");
+    /** Swaps the one-time code for a session; the server claims the code once. */
+    private static Result exchange(String code, String state) {
+        try {
+            JsonNode body = Api.post("/api/desktop/session", Map.of("code", code, "state", state));
+            String token = Api.text(body, "token");
+            if (token == null || body.get("user") == null) {
+                return new Result(null, null, I18n.tr("auth.oauthCodeInvalid"));
             }
+            return new Result(token, body.get("user"), null);
+        } catch (ApiException e) {
+            return new Result(null, null, I18n.tr("auth.oauthCodeInvalid"));
         }
-        try (Connection c = Database.connection();
-             PreparedStatement st = c.prepareStatement(
-                     "DELETE FROM Verification WHERE identifier = ?")) {
-            st.setString(1, identifier);
-            st.executeUpdate();
-        }
-        return userId;
     }
 
     private static Map<String, String> parseQuery(String raw) {

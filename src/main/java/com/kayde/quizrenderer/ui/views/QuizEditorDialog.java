@@ -2,9 +2,9 @@ package com.kayde.quizrenderer.ui.views;
 
 import com.kayde.quizrenderer.core.i18n.I18n;
 
-import com.kayde.quizrenderer.core.db.LookupDao;
-import com.kayde.quizrenderer.core.db.QuizDao;
-import com.kayde.quizrenderer.core.db.QuizMutations;
+import com.kayde.quizrenderer.core.api.LookupDao;
+import com.kayde.quizrenderer.core.api.QuizDao;
+import com.kayde.quizrenderer.core.api.QuizMutations;
 import com.kayde.quizrenderer.core.quiz.QuizJson;
 import com.kayde.quizrenderer.core.quiz.QuizValidator;
 import com.kayde.quizrenderer.core.util.Json;

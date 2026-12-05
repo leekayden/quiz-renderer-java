@@ -1,8 +1,7 @@
 package com.kayde.quizrenderer.cli;
 
 import com.kayde.quizrenderer.core.config.AppConfig;
-import com.kayde.quizrenderer.core.db.Database;
-import com.kayde.quizrenderer.core.db.QuizDao;
+import com.kayde.quizrenderer.core.api.QuizDao;
 import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.AppContext;
 import com.kayde.quizrenderer.ui.LoginFrame;
@@ -44,9 +43,6 @@ final class ScreenshotHarness {
                 I18n.init(config);
                 ThemeManager.install(config);
                 AppContext ctx = AppContext.init(config);
-                if (config.isConfigured()) {
-                    Database.init(config);
-                }
                 build(ctx, config, target, fakeUser).setVisible(true);
             } catch (Exception error) {
                 error.printStackTrace();
@@ -74,7 +70,7 @@ final class ScreenshotHarness {
 
         if (fakeUser != null) {
             ctx.setUser(new com.kayde.quizrenderer.core.auth.SessionUser(
-                    "selftest-fake-user", fakeUser, fakeUser, "ADMIN"));
+                    "screenshot-fake-user", fakeUser, fakeUser, "ADMIN"));
         }
         MainFrame main = new MainFrame(ctx);
 

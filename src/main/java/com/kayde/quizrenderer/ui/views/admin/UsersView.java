@@ -1,6 +1,6 @@
 package com.kayde.quizrenderer.ui.views.admin;
 
-import com.kayde.quizrenderer.core.db.AdminDaos;
+import com.kayde.quizrenderer.core.api.AdminDaos;
 import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.AppContext;
 import com.kayde.quizrenderer.ui.Refreshable;

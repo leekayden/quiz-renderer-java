@@ -2,8 +2,8 @@ package com.kayde.quizrenderer.ui.attempt;
 
 import com.kayde.quizrenderer.core.i18n.I18n;
 
-import com.kayde.quizrenderer.core.db.AttemptDao;
-import com.kayde.quizrenderer.core.db.QuizDao;
+import com.kayde.quizrenderer.core.api.AttemptDao;
+import com.kayde.quizrenderer.core.api.QuizDao;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

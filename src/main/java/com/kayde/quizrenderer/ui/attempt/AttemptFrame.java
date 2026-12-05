@@ -1,8 +1,9 @@
 package com.kayde.quizrenderer.ui.attempt;
 
 import com.kayde.quizrenderer.core.i18n.I18n;
-import com.kayde.quizrenderer.core.db.AttemptDao;
-import com.kayde.quizrenderer.core.db.QuizDao;
+import com.kayde.quizrenderer.core.api.AttemptDao;
+import com.kayde.quizrenderer.core.api.ApiException;
+import com.kayde.quizrenderer.core.api.QuizDao;
 import com.kayde.quizrenderer.core.quiz.Expiry;
 import com.kayde.quizrenderer.core.quiz.Question;
 import com.kayde.quizrenderer.ui.AppContext;
@@ -153,7 +154,9 @@ public final class AttemptFrame extends JFrame {
     }
 
     private boolean requiresAccessCode() {
-        return needsAccessCode(detail.row().accessCode(), ctx.isUnlocked(detail.row().id()));
+        // The server says whether this caller may see the questions; the
+        // access code itself is never sent to anyone but an administrator.
+        return !detail.unlocked();
     }
 
     /**
@@ -192,9 +195,16 @@ public final class AttemptFrame extends JFrame {
                 return false;
             }
             String entered = new String(field.getPassword()).trim();
-            if (entered.equals(detail.row().accessCode().trim())) {
-                ctx.markUnlocked(detail.row().id());
-                return true;
+            try {
+                if (new QuizDao().unlock(detail.row().id(), entered)) {
+                    // Unlocked: load the questions the server held back.
+                    detail = new QuizDao().findDetail(detail.row().id());
+                    return true;
+                }
+            } catch (ApiException e) {
+                problem = I18n.tr("auth.connectionFailed", e.getMessage());
+                field.setText("");
+                continue;
             }
             problem = I18n.tr("attempt.access.wrong");
             field.setText("");

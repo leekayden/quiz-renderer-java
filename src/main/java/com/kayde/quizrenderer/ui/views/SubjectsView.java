@@ -1,6 +1,6 @@
 package com.kayde.quizrenderer.ui.views;
 
-import com.kayde.quizrenderer.core.db.LookupDao;
+import com.kayde.quizrenderer.core.api.LookupDao;
 import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.AppContext;
 import com.kayde.quizrenderer.ui.Refreshable;

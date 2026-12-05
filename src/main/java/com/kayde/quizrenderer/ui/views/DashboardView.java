@@ -1,7 +1,8 @@
 package com.kayde.quizrenderer.ui.views;
 
-import com.kayde.quizrenderer.core.db.AssignmentDao;
-import com.kayde.quizrenderer.core.db.AttemptDao;
+import com.kayde.quizrenderer.core.api.Parallel;
+import com.kayde.quizrenderer.core.api.AssignmentDao;
+import com.kayde.quizrenderer.core.api.AttemptDao;
 import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.quiz.Expiry;
 import com.kayde.quizrenderer.core.quiz.Grades;
@@ -71,10 +72,14 @@ public final class DashboardView extends JPanel implements Refreshable {
         body.add(Labels.muted(I18n.tr("dashboard.loading")));
         body.revalidate();
 
-        Tasks.run("Dashboard", () -> new Data(
-                        assignments.forUser(ctx.user().id()),
-                        attempts.listForUser(ctx.user().id(), 8),
-                        assignments.uplinksForUser(ctx.user().id())),
+        Tasks.run("Dashboard", () -> {
+            // Three lists, one round trip: asked side by side.
+            String userId = ctx.user().id();
+            var assigned = Parallel.async(() -> assignments.forUser(userId));
+            var recent = Parallel.async(() -> attempts.listForUser(userId, 8));
+            var uplinks = Parallel.async(() -> assignments.uplinksForUser(userId));
+            return new Data(Parallel.await(assigned), Parallel.await(recent), Parallel.await(uplinks));
+        },
                 this::render,
                 error -> {
                     Panels.clear(body);

@@ -1,6 +1,6 @@
 package com.kayde.quizrenderer.ui.views;
 
-import com.kayde.quizrenderer.core.db.AttemptDao;
+import com.kayde.quizrenderer.core.api.AttemptDao;
 import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.quiz.Grades;
 import com.kayde.quizrenderer.ui.AppContext;

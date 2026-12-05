@@ -26,8 +26,7 @@ import java.util.Locale;
 
 /**
  * Account page: which account this window is signed in with, how that session
- * was started (password, Google, a handoff link), when it began and expires,
- * the sign-in methods the account has linked, and the way out.
+ * was started (password or Google), when it began and expires, and the way out.
  *
  * <p>Guests get the same page with an explanation and a sign-in button, because
  * "where am I signed in?" has an answer in every mode.
@@ -62,11 +61,9 @@ public final class AccountView extends JPanel implements Refreshable {
         SessionUser user = ctx.user();
         Panels.clear(body);
         body.add(Labels.muted(I18n.tr("account.loading")));
-        Tasks.run("Account details",
-                () -> new Details(ctx.auth.sessionInfo(),
-                        ctx.auth.linkedSignInMethods(user.id())),
+        Tasks.run("Account details", () -> new Details(ctx.auth.sessionInfo()),
                 details -> renderAccount(user, details),
-                error -> renderAccount(user, new Details(null, null)));
+                error -> renderAccount(user, new Details(null)));
     }
 
     // ── signed in ───────────────────────────────────────────────────────────
@@ -83,23 +80,17 @@ public final class AccountView extends JPanel implements Refreshable {
         card.add(Panels.separator(), "growx, gaptop 12, gapbottom 10");
 
         card.add(row(I18n.tr("account.signedInWith"), methodText(ctx.auth.signInMethod())), "growx");
-        card.add(row(I18n.tr("account.signedInVia"), clientText(details.session())), "growx, gaptop 6");
         card.add(row(I18n.tr("account.sessionStarted"), when(details.session() == null
                 ? null : details.session().createdAt())), "growx, gaptop 6");
         card.add(row(I18n.tr("account.sessionExpires"), when(details.session() == null
                 ? null : details.session().expiresAt())), "growx, gaptop 6");
-        card.add(row(I18n.tr("account.linkedMethods"), methodsText(details.methods())),
-                "growx, gaptop 6");
 
         if (details.session() == null) {
             card.add(Labels.small(I18n.tr("account.sessionUnavailable")), "growx, gaptop 10");
         }
 
         AuthService.SessionInfo session = details.session();
-        String note = session == null ? ""
-                : session.fromDesktopClient()
-                ? I18n.tr("account.note.desktop")
-                : I18n.tr("account.note.web");
+        String note = session == null ? "" : I18n.tr("account.note.desktop");
         if (!note.isEmpty()) {
             card.add(Labels.small(note), "growx, gaptop 10");
         }
@@ -114,31 +105,8 @@ public final class AccountView extends JPanel implements Refreshable {
     private static String methodText(String method) {
         if (AuthService.METHOD_PASSWORD.equals(method)) return I18n.tr("account.method.password");
         if (AuthService.METHOD_GOOGLE.equals(method)) return I18n.tr("account.method.google");
-        if (AuthService.METHOD_HANDOFF.equals(method)) return I18n.tr("account.method.handoff");
         if (AuthService.METHOD_REMEMBERED.equals(method)) return I18n.tr("account.method.remembered");
-        if (AuthService.METHOD_OTHER.equals(method)) return I18n.tr("account.method.other");
         return method;
-    }
-
-    private String clientText(AuthService.SessionInfo session) {
-        if (session == null) {
-            return I18n.tr("account.client.unknown");
-        }
-        if (session.fromDesktopClient()) {
-            return I18n.tr("account.client.desktop");
-        }
-        String agent = session.userAgent();
-        return agent == null || agent.isBlank() ? I18n.tr("account.client.web") : I18n.tr("account.client.other");
-    }
-
-    private String methodsText(List<String> methods) {
-        if (methods == null) {
-            return I18n.tr("account.methods.unknown");
-        }
-        if (methods.isEmpty()) {
-            return I18n.tr("account.methods.none");
-        }
-        return String.join(", ", methods);
     }
 
     // ── guest ───────────────────────────────────────────────────────────────
@@ -189,7 +157,7 @@ public final class AccountView extends JPanel implements Refreshable {
         return WHEN.format(instant.atZone(ZoneId.systemDefault()));
     }
 
-    /** What the page needs from the database; either part may be missing. */
-    private record Details(AuthService.SessionInfo session, List<String> methods) {
+    /** The session details; null when the server cannot be reached. */
+    private record Details(AuthService.SessionInfo session) {
     }
 }

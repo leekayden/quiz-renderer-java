@@ -1,8 +1,9 @@
 # quiz-renderer-java
 
-A Java Swing + FlatLaf desktop client for **Quiz Renderer** — a full clone of
-the Next.js web app, talking to the **same MySQL database** with secure,
-interoperable authentication. The UI is a native desktop app (sidebar shell,
+A Java Swing + FlatLaf desktop client for **Quiz Renderer**. It talks to the
+Next.js web app's **API over HTTPS and nothing else**: it ships no database
+driver, no password hasher and no secret, and the web app decides what each
+signed-in user may do. The UI is a native desktop app (sidebar shell,
 dialogs, tables/trees, a dedicated attempt window), not a port of the web UI.
 
 ## Quick start
@@ -11,14 +12,12 @@ Requirements: **JDK 21** (Adoptium on this machine) and nothing else — the
 Gradle wrapper (`gradlew`) fetches Gradle itself.
 
 ```bash
-# 1. Configure (first run creates ~/.quiz-renderer-java/config.properties —
-#    fill in db.user/db.password, or accept the first-run import from the
-#    sibling web repo's .env). See config.example.properties for all keys.
-
-# 2. Run
+# 1. Run. Nothing to configure: sign in with a web account, or browse as a
+#    guest. (First run creates ~/.quiz-renderer-java/config.properties with
+#    preferences only; see config.example.properties for its keys.)
 ./gradlew run
 
-# 3. Headless sanity check against the shared DB
+# 2. Headless sanity check: is the server answering?
 ./gradlew run --args="--check"
 ```
 
@@ -77,11 +76,12 @@ itself.
 
 ## Features (web parity)
 
-- **Auth**: email/password against the shared Better Auth tables (scrypt
-  N=16384 r=16 p=1, hex salt:hash — verified byte-compatible in both
-  directions), Google sign-in via a loopback browser bridge, handoff-link
-  login, guest mode, admin roles. Sessions live in the shared `Session`
-  table, so a login here is a first-class session the web app honours too.
+- **Auth**: email/password sent to the web app's sign-in route (the web app
+  alone checks it), Google sign-in via a loopback browser bridge, guest mode.
+  The session token the site issues is kept encrypted with Windows DPAPI
+  (`core/api/SessionStore`); nothing else is stored. Admin roles are decided
+  by the server, which refuses admin routes for everyone else. Accounts are
+  created on the website.
 - **Quizzes**: Sortable quiz library table with status counts, search,
   subject filter, pagination, access details, and 7-day expiry with restore
   flow.
@@ -108,8 +108,8 @@ itself.
 - **Authoring**: create/edit quizzes with live JSON validation, file
   import, group multi-select, access codes, feedback modes, delete +
   restore (expiry dates). A protected quiz asks for its access code before any
-  question loads, for every account — administrators included (the web app
-  exempts them; this client does not).
+  question loads. The server compares the code and holds the questions back
+  until it is accepted; the code itself is only ever sent to an administrator.
 - **Admin**: users & roles, subjects CRUD, groups tree CRUD + membership
   management, assignments (quiz XOR group, optional, due dates).
 - **Offline uplink**: register quizzes for offline use (server
@@ -121,13 +121,12 @@ itself.
   A copy confirms itself in the status bar — "Copied!" — without a dialog.
 - **Docs**: bundled quiz-format + prompt documentation.
 - **Account**: the entry pinned at the foot of the sidebar shows the signed-in
-  account, how the session was started (password, Google, handoff link or a
-  remembered token), which client created it (this desktop app or the web
-  app), when it started and expires, the linked sign-in methods, and the way
-  out. Guests get the same page with a sign-in button.
-- **Webhooks**: signed `attempt.submitted` deliveries to source apps
-  (HMAC-SHA256 over `timestamp.body`, retry with backoff, FAILED at 10
-  attempts, batch retry) — identical scheme to the web app.
+  account, how the session was started (password, Google or a remembered
+  token), when it started and expires, and the way out. Guests get the same
+  page with a sign-in button.
+- **Webhooks**: result deliveries to source apps are signed and sent by the
+  web app when it records an attempt, from the desktop or the web. This app
+  holds no webhook secret.
 - **Theme**: one FlatLaf family for both light and dark (View → Dark
   theme), so control metrics, borders and focus rings stay identical when
   the theme switches. Colours and fonts come from `ui/theme` only.
@@ -136,16 +135,18 @@ itself.
   `src/main/resources/fonts` together with its SIL Open Font License. Nothing
   has to be installed; an installed copy is used if the resource is missing.
 
-## Shared-database contract
+## Server contract
 
-- Zero DDL: this app only issues DML against the Prisma-managed schema.
-- `updatedAt` is stamped explicitly on every write (the column has no DB
-  default; Prisma sets it client-side).
-- DATETIME(3)/JSON/ENUM columns are written in the exact shapes the web
-  app reads; ids are cuid-style strings.
-- Scoring, feedback, shuffling, transliteration, grading and prompt
-  templates are ports verified by unit tests against vectors generated
-  from the web app's own code.
+- Every read and write is a call to the web app's API with the session as a
+  bearer token (`core/api`). There is no database access anywhere.
+- The server enforces every rule: who may edit a quiz (its creator or an
+  admin), who may use the admin routes, who owns an attempt, and whether an
+  access code has been accepted.
+- The server scores submitted and synced attempts; the app shows the score it
+  returns.
+- Feedback, shuffling, transliteration, grading and prompt templates are
+  ports verified by unit tests against vectors generated from the web app's
+  own code.
 
 ## Google sign-in bridge
 
@@ -160,11 +161,12 @@ lives in the web app, `app/desktop/oauth-start/route.ts`:
 3. Back on the route with a session, the web app stores a one-time code in
    the shared `Verification` table as `desktop-oauth:<code>` and redirects
    the browser to `http://127.0.0.1:<port>/callback?code=…&state=…`.
-4. The desktop app checks the state, claims the code once and creates its
-   own session.
+4. The desktop app checks the state and swaps the code for a session token
+   at `POST /api/desktop/session`. The server claims the code once, so it
+   cannot be used again.
 
-The web app needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in its
-`.env`; `web.baseUrl` in the desktop config must point at that deployment.
+The web app needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in its own
+environment; they never reach this app.
 
 ## Configuration
 
@@ -173,34 +175,37 @@ The web app needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in its
 
 | key | purpose |
 | --- | --- |
-| `db.host/port/name/user/password` | shared MySQL connection |
-| `web.baseUrl` | deployed web app (OAuth bridge, return links) |
-| `externalApps` | JSON like the web's `EXTERNAL_APPS` (webhook secrets) |
-| `theme` | `light` or `dark` |
+| `server.url` | the web app to talk to; unset means the live site (development only) |
+| `theme` | `light`, `dark` or `windows` |
+| `language` | `en`, `zh-CN`, `ru` or `ja` |
+| `ui.tooltips` | show tooltips (default `false`) |
 | `oauth.loopbackPort` | desktop OAuth callback port (default 43110) |
 | `updates.checkOnStart` | silently check for updates at startup (default `true`) |
 
-Local state (offline store) lives next to the config as an H2 database.
-Credentials are never committed or logged.
+This file holds no secret. The only saved sign-in state is a session token
+in `session.bin`, encrypted with Windows DPAPI under the user's account.
+Versions before 0.2.0 kept a database password and webhook secrets in the
+config file; the first run of a newer version deletes those keys. The
+offline store lives next to it as an H2 database, with one row set per
+account.
 
 ## Layout
 
 ```
 com.kayde.quizrenderer
 ├─ App                  launcher (VERSION, startUi)
-├─ cli                  CommandLine (--check, --selftest-*, --shot), DatabaseCheck,
-│                       SelfTests, ScreenshotHarness
-├─ core/config          AppConfig, .env importer
-├─ core/db              Database (Hikari) + DAOs/mutations
-├─ core/auth            scrypt, sessions, cuid2, handoff, desktop OAuth
+├─ cli                  CommandLine (--check, --shot), ApiCheck, ScreenshotHarness
+├─ core/api             Api (HTTPS + bearer session), SessionStore (DPAPI),
+│                       the data classes that call the server
+├─ core/config          AppConfig (preferences only)
+├─ core/auth            sign-in calls, desktop OAuth
 ├─ core/quiz            models, validator, scoring, shuffle, grades, expiry
-├─ core/external        webhook delivery service
 ├─ core/offline         H2 local store + uplink/sync service
 ├─ core/update          GitHub release check and applier
 ├─ core/util            translit, prompt templates, JSON
 └─ ui
    ├─ MainFrame         shell: sidebar + cards + menus + status bar
-   ├─ LoginFrame        sign-in / register / guest / handoff
+   ├─ LoginFrame        sign-in / guest
    ├─ AttemptFlow       opens the attempt window
    ├─ shell/            View, Navigator, Actions, AppMenuBar, Sidebar,
    │                    StatusBar, WindowState, UpdateController
@@ -236,7 +241,7 @@ set fonts, borders or table column widths itself.
                                                     # and :light | :dark | :windows for the theme
 ```
 
-The `attempt:` screens need no database. They are built from the quiz in
+The `attempt:` screens need no sign-in. They are built from the quiz in
 `ui/attempt/AttemptSamples`, which has every question type, a hint, notes and
 a time limit, so the whole attempt window can be checked without signing in.
 `all` shows every question from the first, and `all-end` the same view

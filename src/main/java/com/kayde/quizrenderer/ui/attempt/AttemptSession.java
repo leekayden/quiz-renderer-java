@@ -1,9 +1,9 @@
 package com.kayde.quizrenderer.ui.attempt;
 
 import com.kayde.quizrenderer.core.i18n.I18n;
-import com.kayde.quizrenderer.core.db.AttemptDao;
-import com.kayde.quizrenderer.core.db.QuizDao;
-import com.kayde.quizrenderer.core.external.DeliveryService;
+import com.kayde.quizrenderer.core.api.ApiException;
+import com.kayde.quizrenderer.core.api.AttemptDao;
+import com.kayde.quizrenderer.core.api.QuizDao;
 import com.kayde.quizrenderer.core.offline.UplinkService;
 import com.kayde.quizrenderer.core.quiz.Answers;
 import com.kayde.quizrenderer.core.quiz.Question;
@@ -339,30 +339,28 @@ final class AttemptSession {
             AttemptDao.SubmitResult result = attempts.submit(
                     ctx.user().id(), attemptId, quiz, finalAnswers);
             submitted = true;
-            return new Outcome(result.score(), result.correctCount(), false, deliver());
-        } catch (Exception databaseError) {
+            return new Outcome(result.score(), result.correctCount(), false, delivery(result.delivery()));
+        } catch (ApiException serverError) {
+            // Only a server that cannot be reached sends the attempt to the
+            // offline queue. A refusal (locked quiz, expired attempt) has to
+            // be shown, not stored to fail again on every later sync.
+            if (serverError.status() != 0) {
+                throw serverError;
+            }
             try {
-                new UplinkService().saveOfflineAttempt(detail.row().id(), answerResponses(),
-                        quiz, Instant.now());
+                new UplinkService().saveOfflineAttempt(ctx.user().id(), detail.row().id(),
+                        answerResponses(), quiz, Instant.now());
                 submitted = true;
                 return new Outcome(local.score(), local.correctCount(), true, null);
             } catch (Exception offlineError) {
-                throw databaseError;
+                throw serverError;
             }
         }
     }
 
-    private ResultsPanel.Delivery deliver() {
-        if (detail.row().sourceApp() == null) {
-            return null;
-        }
-        try {
-            DeliveryService.Outcome outcome = new DeliveryService(ctx.config)
-                    .queueResultDelivery(attemptId);
-            return new ResultsPanel.Delivery(outcome.status(), outcome.app());
-        } catch (Exception ignored) {
-            // The result is saved; the webhook retries on its own schedule.
-            return null;
-        }
+    /** What the server reports about sending the result to the outside app. */
+    private ResultsPanel.Delivery delivery(AttemptDao.Delivery delivery) {
+        return delivery == null ? null
+                : new ResultsPanel.Delivery(delivery.status(), delivery.app());
     }
 }

@@ -1,8 +1,9 @@
 package com.kayde.quizrenderer.ui.views;
 
-import com.kayde.quizrenderer.core.db.LookupDao;
-import com.kayde.quizrenderer.core.db.QuizDao;
-import com.kayde.quizrenderer.core.db.QuizMutations;
+import com.kayde.quizrenderer.core.api.LookupDao;
+import com.kayde.quizrenderer.core.api.Parallel;
+import com.kayde.quizrenderer.core.api.QuizDao;
+import com.kayde.quizrenderer.core.api.QuizMutations;
 import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.quiz.Expiry;
 import com.kayde.quizrenderer.ui.AppContext;
@@ -100,7 +101,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
                         Columns.of(I18n.tr("quizzes.col.expiry"), 140, String.class, row -> row.expiresAt() == null
                                 ? null : row.expiresAt(), TableRenderers.date(
                                 java.time.format.DateTimeFormatter.ofPattern(I18n.tr("quizzes.date")))),
-                        Columns.text(I18n.tr("quizzes.col.access"), 110, row -> row.accessCode() != null
+                        Columns.text(I18n.tr("quizzes.col.access"), 110, row -> row.locked()
                                 ? I18n.tr("quizzes.access.code")
                                 : row.isPublic() ? I18n.tr("quizzes.access.public")
                                 : I18n.tr("quizzes.access.private")))
@@ -205,8 +206,38 @@ public final class QuizzesView extends JPanel implements Refreshable {
 
     @Override
     public void refresh() {
-        loadSubjects();
-        reload();
+        // Subjects, the page and the tab counts are three requests; asked
+        // together they cost one round trip instead of three.
+        subtitle.setText(I18n.tr("quizzes.empty.loading"));
+        table.setLoading(I18n.tr("quizzes.empty.loading"));
+        Tasks.run("Quizzes", () -> {
+            var subjects = Parallel.async(lookups::subjects);
+            var page = loadPage();
+            return new Library(Parallel.await(subjects), page);
+        }, library -> {
+            renderSubjects(library.subjects());
+            render(library.page().page(), library.page().counts());
+        }, error -> {
+            table.setMessage(I18n.tr("quizzes.loadError", Dialogs.describe(error)));
+            subtitle.setText(" ");
+        });
+    }
+
+    private record Library(List<LookupDao.SubjectRow> subjects, Result page) {}
+
+    /** The page and its tab counts, fetched side by side. */
+    private Result loadPage() throws Exception {
+        SubjectOption subject = (SubjectOption) subjectCombo.getSelectedItem();
+        String selectedSubject = subject == null || subject.id().isBlank() ? null : subject.id();
+        String subjectFilter = selectedSubject != null ? selectedSubject : pendingSubjectId;
+        String search = searchField.getText().trim();
+        QuizDao.Filters filters = new QuizDao.Filters(subjectFilter, pendingGroupId,
+                search.isEmpty() ? null : search, status, page, PAGE_SIZE, !ctx.isLoggedIn());
+        boolean guestsOnly = !ctx.isLoggedIn();
+        var page = Parallel.async(() -> quizzes.page(filters));
+        var counts = Parallel.async(() -> quizzes.counts(subjectFilter, pendingGroupId,
+                search.isEmpty() ? null : search, guestsOnly));
+        return new Result(Parallel.await(page), Parallel.await(counts));
     }
 
     /** Entry point for "browse this subject / group" navigation. */
@@ -223,22 +254,20 @@ public final class QuizzesView extends JPanel implements Refreshable {
         reload();
     }
 
-    private void loadSubjects() {
-        Tasks.run("Subjects", lookups::subjects, subjects -> {
-            Object selected = subjectCombo.getSelectedItem();
-            String previous = selected instanceof SubjectOption option ? option.id() : "";
-            subjectCombo.removeAllItems();
-            subjectCombo.addItem(new SubjectOption("", I18n.tr("quizzes.filter.allSubjects")));
-            for (LookupDao.SubjectRow subject : subjects) {
-                subjectCombo.addItem(new SubjectOption(subject.id(),
-                        I18n.tr("quizzes.filter.subjectOption", subject.name(), subject.quizCount())));
-            }
-            if (pendingSubjectId != null) {
-                selectPendingSubject();
-            } else {
-                selectSubject(previous);
-            }
-        }, error -> subtitle.setText(I18n.tr("subjects.loadError", Dialogs.describe(error))));
+    private void renderSubjects(List<LookupDao.SubjectRow> subjects) {
+        Object selected = subjectCombo.getSelectedItem();
+        String previous = selected instanceof SubjectOption option ? option.id() : "";
+        subjectCombo.removeAllItems();
+        subjectCombo.addItem(new SubjectOption("", I18n.tr("quizzes.filter.allSubjects")));
+        for (LookupDao.SubjectRow subject : subjects) {
+            subjectCombo.addItem(new SubjectOption(subject.id(),
+                    I18n.tr("quizzes.filter.subjectOption", subject.name(), subject.quizCount())));
+        }
+        if (pendingSubjectId != null) {
+            selectPendingSubject();
+        } else {
+            selectSubject(previous);
+        }
     }
 
     private void selectPendingSubject() {
@@ -274,18 +303,9 @@ public final class QuizzesView extends JPanel implements Refreshable {
     }
 
     private void reload() {
-        SubjectOption subject = (SubjectOption) subjectCombo.getSelectedItem();
-        String selectedSubject = subject == null || subject.id().isBlank() ? null : subject.id();
-        String subjectFilter = selectedSubject != null ? selectedSubject : pendingSubjectId;
-        String search = searchField.getText().trim();
-        QuizDao.Filters filters = new QuizDao.Filters(subjectFilter, pendingGroupId,
-                search.isEmpty() ? null : search, status, page, PAGE_SIZE, !ctx.isLoggedIn());
-
         subtitle.setText(I18n.tr("quizzes.empty.loading"));
         table.setLoading(I18n.tr("quizzes.empty.loading"));
-        Tasks.run("Quizzes", () -> new Result(quizzes.page(filters),
-                        quizzes.counts(subjectFilter, pendingGroupId,
-                                search.isEmpty() ? null : search, !ctx.isLoggedIn())),
+        Tasks.run("Quizzes", this::loadPage,
                 result -> render(result.page(), result.counts()),
                 error -> {
                     table.setMessage(I18n.tr("quizzes.loadError", Dialogs.describe(error)));

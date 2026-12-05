@@ -57,11 +57,18 @@ public final class Sidebar extends JPanel {
                    Action signOut) {
         super(new BorderLayout());
         setPreferredSize(new Dimension(232, 0));
-        setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, Palette.border()));
+        // The same component as the rule above the user info, so both lines
+        // come out the same width on a scaled display. A painted one-pixel
+        // border blurs to two physical pixels where a separator stays crisp.
+        // It sits beside the whole sidebar: a side region of a border layout
+        // stops above the bottom region, which left a gap beside the foot.
+        add(new JSeparator(SwingConstants.VERTICAL), BorderLayout.EAST);
 
-        add(buildBrand(), BorderLayout.NORTH);
-        add(buildNavigation(navigationActions), BorderLayout.CENTER);
-        add(buildFoot(ctx, navigationActions, updateAction, signOut), BorderLayout.SOUTH);
+        JPanel content = new JPanel(new BorderLayout());
+        content.add(buildBrand(), BorderLayout.NORTH);
+        content.add(buildNavigation(navigationActions), BorderLayout.CENTER);
+        content.add(buildFoot(ctx, navigationActions, updateAction, signOut), BorderLayout.SOUTH);
+        add(content, BorderLayout.CENTER);
     }
 
     private JPanel buildBrand() {

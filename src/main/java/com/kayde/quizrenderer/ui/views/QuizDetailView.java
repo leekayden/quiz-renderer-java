@@ -1,8 +1,9 @@
 package com.kayde.quizrenderer.ui.views;
 
 import com.formdev.flatlaf.FlatClientProperties;
-import com.kayde.quizrenderer.core.db.QuizDao;
-import com.kayde.quizrenderer.core.db.QuizMutations;
+import com.kayde.quizrenderer.core.api.Parallel;
+import com.kayde.quizrenderer.core.api.QuizDao;
+import com.kayde.quizrenderer.core.api.QuizMutations;
 import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.offline.UplinkService;
 import com.kayde.quizrenderer.core.quiz.Expiry;
@@ -27,7 +28,6 @@ import net.miginfocom.swing.MigLayout;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -66,8 +66,12 @@ public final class QuizDetailView extends JPanel {
         body.add(Labels.muted(I18n.tr("quizDetail.loading")));
 
         boolean guest = !ctx.isLoggedIn();
-        Tasks.run("Quiz detail", () -> new Detail(quizzes.findDetail(quizId),
-                        !guest && quizId != null ? quizzes.userState(ctx.user().id(), quizId) : null),
+        String userId = guest ? null : ctx.user().id();
+        Tasks.run("Quiz detail", () -> {
+            var detail = Parallel.async(() -> quizzes.findDetail(quizId));
+            var state = Parallel.async(() -> userId == null ? null : quizzes.userState(userId, quizId));
+            return new Detail(Parallel.await(detail), Parallel.await(state));
+        },
                 data -> render(data.detail(), data.state()),
                 error -> {
                     Panels.clear(body);
@@ -88,10 +92,6 @@ public final class QuizDetailView extends JPanel {
         boolean expired = Expiry.isExpired(quiz.expiresAt());
         int questionCount = json.questions() == null ? quiz.questionCount()
                 : json.questions().size();
-
-        if (navigator.window() instanceof JFrame frame) {
-            frame.setTitle(I18n.tr("app.title.screen", quiz.title()));
-        }
 
         body.add(topBar(detail, expired, state), "growx");
         body.add(heroCard(quiz, detail, json, state, expired, questionCount),

@@ -2,7 +2,7 @@ package com.kayde.quizrenderer.ui;
 
 import com.kayde.quizrenderer.App;
 import com.kayde.quizrenderer.core.config.AppConfig;
-import com.kayde.quizrenderer.core.db.Database;
+import com.kayde.quizrenderer.core.api.Api;
 import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.components.Dialogs;
 import com.kayde.quizrenderer.ui.components.TableView;
@@ -285,7 +285,9 @@ public final class MainFrame extends JFrame implements Navigator {
         cards.show(content, view.name());
         currentView = view;
         sidebar.setActive(view);
-        setTitle(I18n.tr("app.title.screen", view.label()));
+        // One title for the whole window: the page is plain to see, and the
+        // name in the title bar only added noise.
+        setTitle(I18n.tr("app.title"));
         if (screen instanceof Refreshable refreshable) {
             refreshable.refresh();
         }
@@ -301,7 +303,7 @@ public final class MainFrame extends JFrame implements Navigator {
         cards.show(content, DETAIL_CARD);
         currentView = null;
         sidebar.setActive(View.QUIZZES);
-        setTitle(I18n.tr("app.title.screen", View.QUIZZES.label()));
+        setTitle(I18n.tr("app.title"));
     }
 
     @Override
@@ -429,18 +431,17 @@ public final class MainFrame extends JFrame implements Navigator {
                 + "\n\nJava " + System.getProperty("java.version")
                 + "\n" + I18n.tr("about.theme", ThemeManager.name())
                 + "\n" + I18n.tr("about.language", I18n.language().displayName())
-                + "\n" + I18n.tr("about.database", ctx.config.get("db.host", I18n.tr("about.notConfigured")),
-                        ctx.config.get("db.name", ""));
+                + "\n" + I18n.tr("about.server", Api.baseUrl());
         Dialogs.info(this, I18n.tr("menu.help.about"), text);
     }
 
-    /** Probes the database and reports the result in the status bar. */
+    /** Probes the server and reports the result in the status bar. */
     public void checkConnection() {
         statusBar.setConnection(StatusBar.Connection.UNKNOWN, I18n.tr("status.checkingDb"));
-        Tasks.run("Connection check", Database::healthy, healthy -> {
+        Tasks.run("Connection check", Api::reachable, healthy -> {
             if (Boolean.TRUE.equals(healthy)) {
                 statusBar.setConnection(StatusBar.Connection.ONLINE,
-                        I18n.tr("status.connectedTo", ctx.config.get("db.host", I18n.tr("status.defaultDatabase"))));
+                        I18n.tr("status.connectedTo", Api.baseUrl()));
             } else {
                 statusBar.setConnection(StatusBar.Connection.OFFLINE,
                         I18n.tr("status.offlineCheck"));

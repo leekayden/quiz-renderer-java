@@ -1,7 +1,7 @@
 package com.kayde.quizrenderer.ui.views;
 
-import com.kayde.quizrenderer.core.db.Database;
-import com.kayde.quizrenderer.core.db.QuizDao;
+import com.kayde.quizrenderer.core.api.Parallel;
+import com.kayde.quizrenderer.core.api.QuizDao;
 import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.offline.LocalStore;
 import com.kayde.quizrenderer.core.offline.UplinkService;
@@ -91,11 +91,10 @@ public final class UplinkView extends JPanel implements Refreshable {
         }
         summary.setText(I18n.tr("uplink.loading"));
         Tasks.run("Uplink state", () -> new State(
-                        new QuizDao().page(new QuizDao.Filters(null, null, null,
-                                QuizDao.Status.ACTIVE, 1, 100, false)),
-                        store.uplinkedQuizzes(),
-                        store.unsyncedAttempts(),
-                        store.uplinkStorageBytes()),
+                        uplink.eligibleQuizzes(),
+                        store.uplinkedQuizzes(ctx.user().id()),
+                        store.unsyncedAttempts(ctx.user().id()),
+                        store.uplinkStorageBytes(ctx.user().id())),
                 this::render,
                 error -> {
                     Panels.clear(list);
@@ -113,19 +112,18 @@ public final class UplinkView extends JPanel implements Refreshable {
         pendingLabel.setForeground(unsynced == 0 ? Palette.mutedText() : Palette.warning());
         pendingLabel.setText(unsynced == 0
                 ? I18n.tr("uplink.allSynced")
-                : I18n.plural("uplink.pendingWaiting", unsynced)
-                + (Database.healthy() ? "" : I18n.tr("uplink.pendingOffline")));
+                : I18n.plural("uplink.pendingWaiting", unsynced));
 
         Panels.clear(list);
         summary.setText(I18n.tr("uplink.availableCount",
-                I18n.plural("quizzes.count", state.quizzes().rows().size())));
-        if (state.quizzes().rows().isEmpty()) {
+                I18n.plural("quizzes.count", state.quizzes().size())));
+        if (state.quizzes().isEmpty()) {
             list.add(Labels.muted(I18n.tr("uplink.noQuizzes")));
             return;
         }
         List<String> uplinkedIds = state.uplinked().stream()
                 .map(LocalStore.UplinkedQuiz::quizId).toList();
-        for (QuizDao.QuizRow quiz : state.quizzes().rows()) {
+        for (QuizDao.QuizRow quiz : state.quizzes()) {
             list.add(row(quiz, uplinkedIds.contains(quiz.id())), "growx");
         }
     }
@@ -187,7 +185,7 @@ public final class UplinkView extends JPanel implements Refreshable {
         return String.format(I18n.locale(), I18n.tr(key), bytes < 1024 ? bytes : bytes / 1024.0);
     }
 
-    private record State(QuizDao.Page quizzes, List<LocalStore.UplinkedQuiz> uplinked,
+    private record State(List<QuizDao.QuizRow> quizzes, List<LocalStore.UplinkedQuiz> uplinked,
                          List<LocalStore.PendingAttempt> pending, long bytes) {
     }
 }

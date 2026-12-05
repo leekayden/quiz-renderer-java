@@ -4,8 +4,8 @@ import com.kayde.quizrenderer.core.i18n.I18n;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.ui.FlatLineBorder;
-import com.kayde.quizrenderer.core.db.AttemptDao;
-import com.kayde.quizrenderer.core.db.QuizDao;
+import com.kayde.quizrenderer.core.api.AttemptDao;
+import com.kayde.quizrenderer.core.api.QuizDao;
 import com.kayde.quizrenderer.core.quiz.Question;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
 import com.kayde.quizrenderer.ui.views.ResultsPanel;

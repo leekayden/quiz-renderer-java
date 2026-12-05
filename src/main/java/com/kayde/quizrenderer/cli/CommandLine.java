@@ -28,9 +28,7 @@ public final class CommandLine {
                 printUsage();
             }
             case "--version", "-v" -> System.out.println("quiz-renderer-java " + App.VERSION);
-            case "--check" -> DatabaseCheck.run(AppConfig.load());
-            case "--selftest-auth" -> SelfTests.auth(AppConfig.load());
-            case "--selftest-dao" -> SelfTests.dao(AppConfig.load());
+            case "--check" -> ApiCheck.run(AppConfig.load());
             case "--shot" -> ScreenshotHarness.run(AppConfig.load(),
                     args.length > 1 ? args[1] : "login",
                     args.length > 2 ? args[2] : null);
@@ -49,9 +47,7 @@ public final class CommandLine {
                 Usage: quiz-renderer-java [option]
 
                   (no option)         Start the desktop application
-                  --check             Count rows in every shared table and exit
-                  --selftest-auth     Create, sign in, validate and delete a test account
-                  --selftest-dao      Print quiz/subject/group queries against the database
+                  --check             Check that the server answers and exit
                   --shot TARGET [USER]
                                       Render a window to build/shot-TARGET.png
                                       TARGET: login | main | main:VIEW | main:detail | main:attempt[:N]
