@@ -1,300 +1,420 @@
 package com.kayde.quizrenderer.ui.views;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.core.db.QuizMutations;
+import com.kayde.quizrenderer.core.i18n.I18n;
+import com.kayde.quizrenderer.core.offline.UplinkService;
 import com.kayde.quizrenderer.core.quiz.Expiry;
 import com.kayde.quizrenderer.core.quiz.Question;
 import com.kayde.quizrenderer.core.quiz.QuizJson;
 import com.kayde.quizrenderer.ui.AppContext;
 import com.kayde.quizrenderer.ui.AttemptFlow;
-import com.kayde.quizrenderer.ui.MainFrame;
 import com.kayde.quizrenderer.ui.UiMetrics;
 import com.kayde.quizrenderer.ui.components.Badges;
+import com.kayde.quizrenderer.ui.components.Buttons;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
 import com.kayde.quizrenderer.ui.components.MarkdownPane;
+import com.kayde.quizrenderer.ui.components.Panels;
 import com.kayde.quizrenderer.ui.components.Tasks;
+import com.kayde.quizrenderer.ui.shell.Navigator;
+import com.kayde.quizrenderer.ui.shell.View;
+import com.kayde.quizrenderer.ui.theme.Palette;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
+import com.kayde.quizrenderer.ui.theme.Typography;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import java.awt.Font;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 
-/**
- * Quiz detail screen: badges, stats, group chips, question preview and the
- * start/resume/retake/uplink/edit/delete/restore actions (web parity).
- */
-public class QuizDetailView extends JPanel {
+/** Quiz detail: metadata, actions and a preview of the questions. */
+public final class QuizDetailView extends JPanel {
 
-    private final MainFrame frame;
+    private final Navigator navigator;
     private final AppContext ctx;
-    private final QuizDao quizDao = new QuizDao();
-    private final JPanel body = new JPanel(new MigLayout("fillx, insets 0, wrap 1", "[grow]"));
+    private final QuizDao quizzes = new QuizDao();
+    private final JPanel body = Panels.column();
 
     private String quizId;
 
-    public QuizDetailView(MainFrame frame, AppContext ctx) {
-        this.frame = frame;
+    public QuizDetailView(Navigator navigator, AppContext ctx) {
+        super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET, "[grow]"));
+        this.navigator = navigator;
         this.ctx = ctx;
-        setLayout(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET, "[grow]"));
-        JScrollPane scroll = new JScrollPane(body);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.getVerticalScrollBar().setUnitIncrement(20);
-        add(scroll, "grow");
+        add(Panels.pageScroll(body), "grow");
+    }
+
+    public void reload() {
+        if (quizId != null) {
+            load(quizId);
+        }
     }
 
     public void load(String quizId) {
         this.quizId = quizId;
-        body.removeAll();
-        body.add(Tasks.muted("Loading…"));
-        body.revalidate();
+        Panels.clear(body);
+        body.add(Labels.muted("Loading quiz…"));
 
         boolean guest = !ctx.isLoggedIn();
-        Tasks.run("Quiz detail", () -> {
-            QuizDao.QuizDetail detail = quizDao.findDetail(quizId);
-            QuizDao.UserState state = (detail != null && !guest)
-                    ? quizDao.userState(ctx.user().id(), quizId) : null;
-            return new Object[]{detail, state};
-        }, data -> {
-            QuizDao.QuizDetail detail = (QuizDao.QuizDetail) data[0];
-            QuizDao.UserState state = (QuizDao.UserState) data[1];
-            render(detail, state);
-        }, err -> {
-            body.removeAll();
-            body.add(Tasks.muted("Could not load quiz: " + err.getMessage()));
-            body.revalidate();
-        });
+        Tasks.run("Quiz detail", () -> new Detail(quizzes.findDetail(quizId),
+                        !guest && quizId != null ? quizzes.userState(ctx.user().id(), quizId) : null),
+                data -> render(data.detail(), data.state()),
+                error -> {
+                    Panels.clear(body);
+                    body.add(Dialogs.inlineError("Could not load the quiz: "
+                            + Dialogs.describe(error)));
+                });
     }
 
     private void render(QuizDao.QuizDetail detail, QuizDao.UserState state) {
-        body.removeAll();
+        Panels.clear(body);
         if (detail == null) {
-            body.add(Tasks.muted("Quiz not found."));
-            body.revalidate();
+            body.add(Labels.muted("Quiz not found."));
             return;
         }
 
         QuizDao.QuizRow quiz = detail.row();
-        QuizJson quizJson = detail.quizJson();
+        QuizJson json = detail.quizJson();
         boolean expired = Expiry.isExpired(quiz.expiresAt());
-        int questionCount = quizJson.questions() == null ? quiz.questionCount() : quizJson.questions().size();
-        int estimatedMinutes = (int) Math.ceil(questionCount * 1.5);
+        int questionCount = json.questions() == null ? quiz.questionCount()
+                : json.questions().size();
 
-        // ── top bar: back link left, edit actions right (web parity) ────
-        JPanel topBar = new JPanel(new BorderLayout(8, 0));
-        topBar.setOpaque(false);
-        JButton back = new JButton("← Back to " + (expired ? "archive" : "quizzes"));
-        back.putClientProperty("JButton.buttonType", "flat");
-        back.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        back.addActionListener(e -> frame.showView(MainFrame.View.QUIZZES));
-        topBar.add(back, BorderLayout.WEST);
-        JPanel editActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        editActions.setOpaque(false);
-        if (ctx.isLoggedIn() && !expired) {
-            JButton edit = new JButton("Edit quiz");
-            edit.addActionListener(e ->
-                    QuizEditorDialog.openEdit(frame, ctx, detail, id -> load(id)));
-            editActions.add(edit);
-        }
-        if (ctx.isLoggedIn() && !expired) {
-            boolean uplinked = state != null && state.uplinked();
-            JButton uplinkBtn = new JButton(uplinked ? "Uplinked" : "Uplink (offline)");
-            uplinkBtn.addActionListener(e -> Tasks.run("Uplink", () -> {
-                if (uplinked) {
-                    new com.kayde.quizrenderer.core.offline.UplinkService()
-                            .removeUplink(ctx.user().id(), quiz.id());
-                } else {
-                    new com.kayde.quizrenderer.core.offline.UplinkService()
-                            .uplink(ctx.user().id(), quiz.id());
-                }
-                return true;
-            }, ok -> load(quiz.id()),
-                    err -> JOptionPane.showMessageDialog(this, err.getMessage())));
-            editActions.add(uplinkBtn);
-        }
-        if (ctx.isLoggedIn()) {
-            JButton delete = new JButton("Delete");
-            delete.setToolTipText("Delete this quiz and all its attempts");
-            delete.addActionListener(e -> deleteDialog(quiz));
-            editActions.add(delete);
-        }
-        topBar.add(editActions, BorderLayout.EAST);
-        body.add(topBar, "growx, gapbottom 10");
-
-        // ── header card ────────────────────────────────────────────────
-        JPanel card = new JPanel(new MigLayout("fillx, insets 16, wrap 1", "[grow]"));
-
-        JPanel badges = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        badges.setOpaque(false);
-        if (quiz.subjectName() != null) badges.add(Badges.muted(quiz.subjectName()));
-        badges.add(Badges.muted(quiz.feedbackMode().toLowerCase() + " feedback"));
-        if (quiz.sourceApp() != null) badges.add(Badges.pill(quiz.sourceApp(), ThemeManager.accent()));
-        badges.add(Badges.muted(expired
-                ? "Archived — expired " + Expiry.formatDate(quiz.expiresAt())
-                : "Expires " + Expiry.formatDate(quiz.expiresAt())));
-        badges.add(Badges.muted(quiz.isPublic() ? "Public" : "Private"));
-        if (quiz.accessCode() != null) {
-            badges.add(Badges.pill("Access code required", ThemeManager.warning()));
-            if (ctx.isLoggedIn() && ctx.user().isAdmin()) {
-                badges.add(Badges.pill(quiz.accessCode(), ThemeManager.warning()));
-            }
-        }
-        card.add(badges, "growx");
-
-        JLabel title = Tasks.heading(quiz.title(), 20f);
-        card.add(title, "growx, gaptop 4");
-        if (quiz.description() != null && !quiz.description().isBlank()) {
-            MarkdownPane desc = new MarkdownPane();
-            desc.setFont(desc.getFont().deriveFont(12f));
-            desc.setMarkdown(quiz.description());
-            card.add(desc, "growx");
+        if (navigator.window() instanceof JFrame frame) {
+            frame.setTitle(I18n.tr("app.title.screen", quiz.title()));
         }
 
-        // stats — section divided by a top border like the web card
-        JPanel stats = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 0));
-        stats.setOpaque(false);
-        stats.add(Badges.muted(questionCount + " questions"));
-        stats.add(Badges.muted("~" + estimatedMinutes + " min"));
-        if (quizJson.timeLimit() != null && quizJson.timeLimit() > 0) {
-            stats.add(Badges.muted((quizJson.timeLimit().intValue() / 60) + " min time limit"));
-        }
-        if (quizJson.coverNotes() != null && !quizJson.coverNotes().isEmpty()) {
-            stats.add(Badges.muted(quizJson.coverNotes().size() + " cover notes"));
-        }
-        stats.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
-                UIManager.getColor("Component.borderColor")));
-        card.add(stats, "growx, gaptop 12");
+        body.add(topBar(detail, expired, state), "growx");
+        body.add(heroCard(quiz, detail, json, state, expired, questionCount),
+                "growx, gaptop " + UiMetrics.CONTROL_GAP);
 
-        // groups
-        if (!detail.groups().isEmpty()) {
-            JPanel groups = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-            groups.setOpaque(false);
-            for (QuizDao.GroupRef g : detail.groups()) {
-                String label = g.parentName() != null ? g.parentName() + " / " + g.name() : g.name();
-                groups.add(Badges.muted(label));
-            }
-            groups.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
-                    UIManager.getColor("Component.borderColor")));
-            card.add(groups, "growx, gaptop 12");
+        if (json.questions() != null && !json.questions().isEmpty()) {
+            body.add(Labels.heading("Questions (" + json.questions().size() + ")"),
+                    "gaptop 20, gapbottom 6");
+            body.add(questionPreview(json.questions()), "growx");
         }
-
-        // actions — primary start/resume row (edit/delete live in the top bar)
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        actions.setOpaque(false);
-        if (expired) {
-            actions.add(Tasks.muted("New attempts are disabled while this quiz is archived."));
-            if (ctx.isLoggedIn()) {
-                actions.add(new JButton("View past attempts") {{
-                    addActionListener(e -> frame.showView(MainFrame.View.ATTEMPTS));
-                }});
-                JButton restore = new JButton("Restore…");
-                restore.setToolTipText("Reopen this quiz by setting a new expiry date");
-                restore.addActionListener(e -> restoreDialog(quiz.id()));
-                actions.add(restore);
-            }
-        } else {
-            String startLabel = state != null && state.inProgressAttemptId() != null ? "Resume attempt"
-                    : (state != null && state.submittedCount() > 0 ? "Retake quiz" : "Start quiz");
-            JButton start = new JButton(startLabel);
-            start.addActionListener(e ->
-                    AttemptFlow.open(frame, ctx, quiz.id(), state == null ? null : state.inProgressAttemptId()));
-            actions.add(start);
-            if (state != null && state.inProgressAttemptId() != null) {
-                JButton newAttempt = new JButton("Start new attempt");
-                newAttempt.addActionListener(e -> AttemptFlow.open(frame, ctx, quiz.id(), null));
-                actions.add(newAttempt);
-            }
-            if (!ctx.isLoggedIn()) {
-                actions.add(Tasks.muted("Guest attempts are scored immediately and not saved."));
-            }
-        }
-        actions.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
-                UIManager.getColor("Component.borderColor")));
-        card.add(actions, "growx, gaptop 12");
-        card.setBorder(BorderFactory.createLineBorder(UIManager.getColor("Component.borderColor")));
-        body.add(card, "growx");
-
-        // ── archived banner is folded into badges/actions above (web shows a
-        //    banner; the actions area carries the same information here) ────
-
-        // ── question preview ───────────────────────────────────────────
-        if (quizJson.questions() != null && !quizJson.questions().isEmpty()) {
-            JPanel list = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
-            list.setBorder(BorderFactory.createLineBorder(UIManager.getColor("Component.borderColor")));
-            List<Question> qs = quizJson.questions();
-            for (int i = 0; i < qs.size(); i++) {
-                Question q = qs.get(i);
-                JPanel row = new JPanel(new MigLayout("fillx, insets 8 12 8 12", "[][grow][]"));
-                row.add(Tasks.muted(String.valueOf(i + 1)), "");
-                JLabel text = new JLabel(previewText(q.text()));
-                row.add(text, "growx");
-                row.add(Badges.muted(q.displayType()), "");
-                if (i > 0) {
-                    row.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
-                            UIManager.getColor("Component.borderColor")));
-                }
-                list.add(row, "growx");
-            }
-            JLabel heading = Tasks.heading("Questions (" + qs.size() + ")", 13f);
-            heading.setForeground(ThemeManager.mutedFg());
-            body.add(heading, "growx, gaptop 16, gapbottom 6");
-            body.add(list, "growx");
-        }
-
         body.revalidate();
         body.repaint();
     }
 
+    private JPanel topBar(QuizDao.QuizDetail detail, boolean expired, QuizDao.UserState state) {
+        JPanel bar = new JPanel(new MigLayout("fillx, insets 0", "[]push[]"));
+        bar.setOpaque(false);
+
+        String backLabel = "← " + (expired
+                ? I18n.tr("quizzes.detail.backArchived")
+                : I18n.tr("quizzes.detail.back"));
+        bar.add(Buttons.back(backLabel, () -> navigator.show(View.QUIZZES)));
+
+        JPanel actions = new JPanel(new MigLayout("insets 0", "[]6"));
+        actions.setOpaque(false);
+
+        boolean canManage = QuizDao.canManage(ctx.user(), detail.row());
+        if (ctx.isLoggedIn() && !expired) {
+            if (canManage) {
+                actions.add(Buttons.secondary(I18n.tr("quizzes.detail.edit"), () ->
+                        QuizEditorDialog.openEdit(navigator.window(), ctx, detail, this::load)));
+                actions.add(Buttons.secondary(I18n.tr("quizzes.detail.expire"),
+                        () -> expireQuiz(detail.row())));
+            }
+            boolean uplinked = state != null && state.uplinked();
+            JButton uplink = Buttons.secondary(uplinked
+                            ? I18n.tr("quizzes.detail.uplinked")
+                            : I18n.tr("quizzes.detail.uplink"),
+                    () -> toggleUplink(detail.row(), state));
+            if (uplinked && ThemeManager.usesCustomWindowDecorations()) {
+                uplink.putClientProperty(FlatClientProperties.STYLE,
+                        "borderColor: $Component.accentColor; foreground: $Component.accentColor");
+            }
+            actions.add(uplink);
+        }
+        if (canManage) {
+            JButton delete = Buttons.secondary(I18n.tr("common.delete"),
+                    () -> deleteQuiz(detail.row()));
+            delete.setToolTipText("Delete this quiz and its attempts");
+            if (ThemeManager.usesCustomWindowDecorations()) {
+                delete.putClientProperty(FlatClientProperties.STYLE,
+                        "foreground: " + hex(Palette.danger()));
+            }
+            actions.add(delete);
+        }
+        bar.add(actions);
+        return bar;
+    }
+
+    private JPanel heroCard(QuizDao.QuizRow quiz, QuizDao.QuizDetail detail, QuizJson json,
+                            QuizDao.UserState state, boolean expired, int questionCount) {
+        JPanel card = new JPanel(new MigLayout("fillx, insets 20 24 20 24, wrap 1, gapy 12", "[grow]"));
+        if (ThemeManager.usesCustomWindowDecorations()) {
+            card.putClientProperty(FlatClientProperties.STYLE,
+                    "background: darken($Panel.background, 2%); "
+                            + "border: 1,1,1,1, $Component.borderColor, 1, 10");
+        } else {
+            card.setBorder(BorderFactory.createLineBorder(Palette.border()));
+        }
+
+        card.add(badges(quiz, expired), "growx");
+
+        JLabel title = Labels.of(quiz.title(),
+                Typography.derive(Typography.title(), Font.BOLD,
+                        Typography.title().getSize2D() + 2f),
+                Palette.text());
+        card.add(title, "growx");
+
+        if (quiz.description() != null && !quiz.description().isBlank()) {
+            MarkdownPane description = new MarkdownPane();
+            description.setMarkdown(quiz.description());
+            card.add(description, "growx");
+        }
+
+        card.add(Panels.separator(), "growx, gaptop 2");
+        card.add(stats(json, questionCount), "growx");
+
+        if (!detail.groups().isEmpty()) {
+            card.add(Panels.separator(), "growx");
+            card.add(groups(detail.groups()), "growx");
+        }
+
+        card.add(Panels.separator(), "growx");
+        card.add(primaryActions(quiz, state, expired), "growx");
+        return card;
+    }
+
+    private JPanel badges(QuizDao.QuizRow quiz, boolean expired) {
+        JPanel row = new JPanel(new MigLayout("insets 0", "[]6"));
+        row.setOpaque(false);
+        if (quiz.subjectName() != null) {
+            row.add(Badges.chip(quiz.subjectName()));
+        }
+        if (quiz.feedbackMode() != null) {
+            String mode = quiz.feedbackMode().toLowerCase(Locale.ROOT);
+            row.add(Badges.chip(Character.toUpperCase(mode.charAt(0))
+                    + mode.substring(1) + " feedback"));
+        }
+        if (quiz.sourceApp() != null) {
+            row.add(Badges.pill(quiz.sourceApp(), Palette.accent()));
+        }
+        row.add(expired
+                ? Badges.pill("Archived · expired " + Expiry.formatDate(quiz.expiresAt()),
+                Palette.mutedText())
+                : Badges.chip(quiz.expiresAt() == null ? "No expiry"
+                : "Expires " + Expiry.formatDate(quiz.expiresAt())));
+        row.add(Badges.chip(quiz.isPublic()
+                ? I18n.tr("quizzes.access.public")
+                : I18n.tr("quizzes.access.private")));
+        if (quiz.accessCode() != null) {
+            row.add(Badges.pill(I18n.tr("quizzes.access.code"), Palette.warning()));
+            if (ctx.isLoggedIn() && ctx.user().isAdmin()) {
+                JLabel code = Badges.pill(quiz.accessCode(), Palette.warning());
+                code.setFont(Typography.mono(Typography.small().getSize2D()));
+                row.add(code);
+            }
+        }
+        return row;
+    }
+
+    private JPanel stats(QuizJson json, int questionCount) {
+        JPanel row = new JPanel(new MigLayout("insets 0", "[]20[]20[]20[]"));
+        row.setOpaque(false);
+        row.add(statItem(String.valueOf(questionCount),
+                questionCount == 1 ? "question" : "questions"));
+        int minutes = (int) Math.ceil(questionCount * 1.5);
+        row.add(statItem("~" + minutes + " min", "estimated"));
+        if (json.timeLimit() != null && json.timeLimit() > 0) {
+            row.add(statItem((json.timeLimit().intValue() / 60) + " min", "time limit"));
+        }
+        if (json.coverNotes() != null && !json.coverNotes().isEmpty()) {
+            int notes = json.coverNotes().size();
+            row.add(statItem(String.valueOf(notes), notes == 1 ? "cover note" : "cover notes"));
+        }
+        return row;
+    }
+
+    private static JPanel statItem(String value, String label) {
+        JPanel item = new JPanel(new MigLayout("insets 0", "[]5[]"));
+        item.setOpaque(false);
+        item.add(Labels.bold(value));
+        item.add(Labels.small(label));
+        return item;
+    }
+
+    private JPanel groups(List<QuizDao.GroupRef> groups) {
+        JPanel row = new JPanel(new MigLayout("insets 0", "[]6"));
+        row.setOpaque(false);
+        row.add(Labels.small("Groups"));
+        for (QuizDao.GroupRef group : groups) {
+            row.add(Badges.chip(group.parentName() != null
+                    ? group.parentName() + " / " + group.name() : group.name()));
+        }
+        return row;
+    }
+
+    private JPanel primaryActions(QuizDao.QuizRow quiz, QuizDao.UserState state, boolean expired) {
+        JPanel row = new JPanel(new MigLayout("insets 0", "[]8[]12[grow]"));
+        row.setOpaque(false);
+
+        if (expired) {
+            if (ctx.isLoggedIn()) {
+                row.add(Buttons.secondary(I18n.tr("quizzes.detail.pastAttempts"),
+                        () -> navigator.show(View.ATTEMPTS)));
+                if (QuizDao.canManage(ctx.user(), quiz)) {
+                    JButton restore = Buttons.primary(I18n.tr("quizzes.action.restore"),
+                            () -> restoreDialog(quiz.id()));
+                    stylePrimaryButton(restore);
+                    row.add(restore);
+                }
+            }
+            row.add(Labels.small(I18n.tr("quizzes.detail.archivedNote")));
+            return row;
+        }
+
+        String inProgress = state == null ? null : state.inProgressAttemptId();
+        String label = inProgress != null ? I18n.tr("quizzes.detail.resume")
+                : state != null && state.submittedCount() > 0 ? I18n.tr("quizzes.detail.retake")
+                : I18n.tr("quizzes.detail.start");
+
+        JButton startButton = Buttons.primary(label,
+                () -> AttemptFlow.open(navigator, ctx, quiz.id(), inProgress));
+        stylePrimaryButton(startButton);
+        SwingUtilities.invokeLater(() -> Buttons.makeDefault(getRootPane(), startButton));
+        row.add(startButton);
+
+        if (inProgress != null) {
+            row.add(Buttons.secondary(I18n.tr("quizzes.detail.newAttempt"),
+                    () -> AttemptFlow.open(navigator, ctx, quiz.id(), null)));
+        }
+        if (!ctx.isLoggedIn()) {
+            row.add(Labels.small(I18n.tr("quizzes.detail.guestNote")));
+        }
+        return row;
+    }
+
+    private static void stylePrimaryButton(JButton button) {
+        if (ThemeManager.usesCustomWindowDecorations()) {
+            button.putClientProperty(FlatClientProperties.STYLE,
+                    "background: $Button.default.background; "
+                            + "foreground: $Button.default.foreground; "
+                            + "borderColor: $Button.default.borderColor; "
+                            + "hoverBackground: $Button.default.hoverBackground; "
+                            + "pressedBackground: $Button.default.pressedBackground; "
+                            + "font: bold");
+        }
+    }
+
+    private JPanel questionPreview(List<Question> questions) {
+        JPanel list = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
+        list.setBorder(BorderFactory.createLineBorder(Palette.border()));
+        for (int i = 0; i < questions.size(); i++) {
+            Question question = questions.get(i);
+            JPanel row = new JPanel(new MigLayout("fillx, insets 10 14", "[28!][grow][]"));
+            if (i > 0) {
+                row.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Palette.border()));
+            }
+            row.add(Labels.small(String.valueOf(i + 1)));
+            row.add(new JLabel(previewText(question.text())), "growx");
+            row.add(Badges.chip(question.displayType()));
+            list.add(row, "growx");
+        }
+        return list;
+    }
+
+    private static String hex(java.awt.Color color) {
+        return String.format("#%06x", color.getRGB() & 0xFFFFFF);
+    }
+
     private static String previewText(String text) {
-        String plain = com.kayde.quizrenderer.ui.components.MarkdownPane.plainText(text);
-        return plain.length() > 100 ? plain.substring(0, 100) + "…" : plain;
+        String plain = MarkdownPane.plainText(text);
+        return plain.length() > 110 ? plain.substring(0, 110) + "…" : plain;
+    }
+
+    private void toggleUplink(QuizDao.QuizRow quiz, QuizDao.UserState state) {
+        boolean uplinked = state != null && state.uplinked();
+        Tasks.run(uplinked ? "Remove uplink" : "Uplink quiz", () -> {
+            UplinkService service = new UplinkService();
+            if (uplinked) {
+                service.removeUplink(ctx.user().id(), quiz.id());
+            } else {
+                service.uplink(ctx.user().id(), quiz.id());
+            }
+            return true;
+        }, done -> load(quiz.id()),
+                error -> Dialogs.error(navigator.window(),
+                        uplinked ? "Remove uplink" : "Uplink quiz", error));
     }
 
     private void restoreDialog(String quizId) {
-        java.time.LocalDate min = Expiry.minRestoreDate(Instant.now());
-        java.time.LocalDate def = Expiry.defaultRestoreDate(Instant.now());
-        JPanel panel = new JPanel(new MigLayout("wrap 2", "[][120!]"));
-        JTextField field = new JTextField(def.toString());
-        panel.add(new JLabel("Restore until (YYYY-MM-DD):"));
-        panel.add(field);
-        int ok = JOptionPane.showConfirmDialog(this, panel, "Restore quiz",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (ok != JOptionPane.OK_OPTION) return;
-        String value = field.getText().trim();
-        if (!value.matches("\\d{4}-\\d{2}-\\d{2}")) {
-            JOptionPane.showMessageDialog(this, "Pick a valid date (YYYY-MM-DD).", "Restore", JOptionPane.ERROR_MESSAGE);
+        LocalDate minimum = Expiry.minRestoreDate(Instant.now());
+        String suggestion = Expiry.defaultRestoreDate(Instant.now()).toString();
+        String value = Dialogs.ask(navigator.window(), "Restore quiz",
+                "New expiry date (YYYY-MM-DD, tomorrow or later):", suggestion);
+        if (value == null || value.isBlank()) {
             return;
         }
-        java.time.LocalDate date;
+        LocalDate date;
         try {
-            date = java.time.LocalDate.parse(value);
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "Pick a valid date (YYYY-MM-DD).", "Restore", JOptionPane.ERROR_MESSAGE);
+            date = LocalDate.parse(value.trim());
+        } catch (Exception error) {
+            Dialogs.error(navigator.window(), "Restore quiz",
+                    "Enter a date in the form YYYY-MM-DD.");
             return;
         }
-        if (date.isBefore(min)) {
-            JOptionPane.showMessageDialog(this, "New expiry must be tomorrow or later.", "Restore", JOptionPane.ERROR_MESSAGE);
+        if (date.isBefore(minimum)) {
+            Dialogs.error(navigator.window(), "Restore quiz",
+                    "The new expiry date must be tomorrow or later.");
             return;
         }
-        Instant newExpiry = Expiry.restoreEndOfDay(date);
+        Instant expiresAt = Expiry.restoreEndOfDay(date);
         Tasks.run("Restore quiz", () -> {
-            new QuizMutations().restore(quizId, newExpiry);
+            new QuizMutations().restore(quizId, expiresAt);
             return true;
-        }, success -> {
-            JOptionPane.showMessageDialog(this, "Quiz restored until " + value + ".", "Restore", JOptionPane.INFORMATION_MESSAGE);
+        }, done -> {
+            Dialogs.info(navigator.window(), "Restore quiz",
+                    "Quiz restored until " + date + ".");
             load(quizId);
-        }, err -> JOptionPane.showMessageDialog(this, err.getMessage(), "Restore", JOptionPane.ERROR_MESSAGE));
+        }, error -> Dialogs.error(navigator.window(), "Restore quiz", error));
     }
 
-    private void deleteDialog(QuizDao.QuizRow quiz) {
-        int ok = JOptionPane.showConfirmDialog(this,
-                "Delete \"" + quiz.title() + "\"?\nAll attempts and memberships are deleted too.",
-                "Delete quiz", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (ok != JOptionPane.OK_OPTION) return;
+    private void expireQuiz(QuizDao.QuizRow quiz) {
+        boolean confirmed = Dialogs.confirmDestructive(navigator.window(),
+                I18n.tr("quizzes.expire.title"),
+                I18n.tr("quizzes.expire.confirmOne", quiz.title()),
+                I18n.tr("quizzes.action.expire"));
+        if (!confirmed) {
+            return;
+        }
+        Tasks.run("Expire quiz", () -> {
+            new QuizMutations().expire(quiz.id());
+            return true;
+        }, done -> {
+            navigator.status(I18n.tr("quizzes.expire.done", 1));
+            load(quiz.id());
+        }, error -> Dialogs.error(navigator.window(), I18n.tr("quizzes.expire.title"), error));
+    }
+
+    private void deleteQuiz(QuizDao.QuizRow quiz) {
+        boolean confirmed = Dialogs.confirmDestructive(navigator.window(),
+                I18n.tr("quizzes.delete.title"),
+                I18n.tr("quizzes.delete.confirmOne", quiz.title()),
+                I18n.tr("common.delete"));
+        if (!confirmed) {
+            return;
+        }
         Tasks.run("Delete quiz", () -> {
             new QuizMutations().delete(quiz.id());
             return true;
-        }, success -> frame.showView(MainFrame.View.QUIZZES),
-                err -> JOptionPane.showMessageDialog(this, err.getMessage(), "Delete", JOptionPane.ERROR_MESSAGE));
+        }, done -> navigator.show(View.QUIZZES),
+                error -> Dialogs.error(navigator.window(), I18n.tr("quizzes.delete.title"), error));
+    }
+
+    private record Detail(QuizDao.QuizDetail detail, QuizDao.UserState state) {
     }
 }

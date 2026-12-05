@@ -10,7 +10,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.prefs.Preferences;
 
 /**
@@ -28,6 +30,24 @@ public final class AuthService {
 
     public static final long SESSION_TTL_SECONDS = 30L * 24 * 60 * 60;  // 30 days
     public static final long SESSION_UPDATE_AGE_SECONDS = 24L * 60 * 60; // refresh if older than 1 day
+
+    /**
+     * How the current session was started. Stored next to the session token so
+     * the account page can still answer "how did I sign in?" after a restart.
+     */
+    public static final String METHOD_PASSWORD = "Email and password";
+    public static final String METHOD_GOOGLE = "Google";
+    public static final String METHOD_HANDOFF = "Handoff link";
+    public static final String METHOD_NEW_ACCOUNT = "New account, created here";
+    public static final String METHOD_REMEMBERED = "Remembered session";
+    public static final String METHOD_OTHER = "Signed in elsewhere";
+
+    /**
+     * The {@code Session.userAgent} value for sessions this client creates.
+     * The web app stores a real browser user agent in that column, so the
+     * account page can tell a desktop sign-in from a web one.
+     */
+    public static final String CLIENT_USER_AGENT = "quiz-renderer-java";
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Preferences PREFS = Preferences.userNodeForPackage(AuthService.class);
@@ -86,6 +106,7 @@ public final class AuthService {
                         rs.getString("id"), rs.getString("name"),
                         rs.getString("email"), rs.getString("role"));
                 String token = createSessionRow(c, user.id());
+                rememberSignInMethod(METHOD_PASSWORD);
                 current = user;
                 return new LoginResult(user, null);
             }
@@ -155,10 +176,12 @@ public final class AuthService {
         SessionUser user = new SessionUser(userId, name.trim(), emailNorm, "USER");
         try (Connection c = Database.connection()) {
             String token = createSessionRow(c, userId);
+            rememberSignInMethod(METHOD_NEW_ACCOUNT);
             current = user;
             return new LoginResult(user, null);
         } catch (Exception e) {
             current = user; // registered, but session creation failed — treat as logged in for the run
+            rememberSignInMethod(METHOD_NEW_ACCOUNT);
             return new LoginResult(user, null);
         }
     }
@@ -235,6 +258,14 @@ public final class AuthService {
 
     /** Session for an already-authenticated user id (handoff / OAuth bridge). */
     public LoginResult loginAs(String userId) {
+        return loginAs(userId, METHOD_OTHER);
+    }
+
+    /**
+     * Session for an already-authenticated user id that records how the
+     * identity proved itself (Google, a handoff link, …).
+     */
+    public LoginResult loginAs(String userId, String method) {
         try (Connection c = Database.connection();
              PreparedStatement st = c.prepareStatement(
                      "SELECT id, name, email, role FROM User WHERE id = ?")) {
@@ -244,6 +275,7 @@ public final class AuthService {
                 SessionUser user = new SessionUser(
                         rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4));
                 createSessionRow(c, userId);
+                rememberSignInMethod(method);
                 current = user;
                 return new LoginResult(user, null);
             }
@@ -289,9 +321,96 @@ public final class AuthService {
                     return new LoginResult(null, "Handoff link was already used");
                 }
             }
-            return loginAs(identityUserId);
+            return loginAs(identityUserId, METHOD_HANDOFF);
         } catch (Exception e) {
             return new LoginResult(null, "Handoff login failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * The session row behind the remembered token, for the account page.
+     *
+     * @return null when there is no remembered session or the database cannot
+     *         be reached — the caller shows what it can and says so
+     */
+    public SessionInfo sessionInfo() {
+        String token = PREFS.get("sessionToken", null);
+        if (token == null) {
+            return null;
+        }
+        try (Connection c = Database.connection();
+             PreparedStatement st = c.prepareStatement(
+                     "SELECT id, createdAt, expiresAt, userAgent FROM Session WHERE `token` = ?")) {
+            st.setString(1, token);
+            try (ResultSet rs = st.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                Timestamp created = rs.getTimestamp("createdAt");
+                Timestamp expires = rs.getTimestamp("expiresAt");
+                return new SessionInfo(rs.getString("id"),
+                        created == null ? null : created.toInstant(),
+                        expires == null ? null : expires.toInstant(),
+                        rs.getString("userAgent"));
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** How the current session was started, e.g. "Google" or "Handoff link". */
+    public String signInMethod() {
+        return PREFS.get("signInMethod", METHOD_REMEMBERED);
+    }
+
+    /**
+     * Sign-in methods linked to the signed-in account, read from the shared
+     * {@code Account} rows (Better Auth's provider list).
+     *
+     * @return null when the database cannot be reached
+     */
+    public List<String> linkedSignInMethods(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return null;
+        }
+        List<String> methods = new ArrayList<>();
+        try (Connection c = Database.connection();
+             PreparedStatement st = c.prepareStatement(
+                     "SELECT DISTINCT providerId FROM Account WHERE userId = ?")) {
+            st.setString(1, userId);
+            try (ResultSet rs = st.executeQuery()) {
+                while (rs.next()) {
+                    methods.add(describeProvider(rs.getString(1)));
+                }
+            }
+            return methods;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Better Auth's providerId in plain words. */
+    private static String describeProvider(String providerId) {
+        if (providerId == null) {
+            return "Unknown";
+        }
+        return switch (providerId) {
+            case "credential" -> METHOD_PASSWORD;
+            case "google" -> METHOD_GOOGLE;
+            default -> providerId;
+        };
+    }
+
+    private static void rememberSignInMethod(String method) {
+        PREFS.put("signInMethod", method == null || method.isBlank() ? METHOD_OTHER : method);
+    }
+
+    /** Session facts the account page shows; timings may be null. */
+    public record SessionInfo(String id, Instant createdAt, Instant expiresAt, String userAgent) {
+
+        /** True when this client created the session (not the web app). */
+        public boolean fromDesktopClient() {
+            return CLIENT_USER_AGENT.equals(userAgent);
         }
     }
 

@@ -1,41 +1,61 @@
 package com.kayde.quizrenderer.ui.components;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import java.awt.*;
+import com.kayde.quizrenderer.ui.theme.Palette;
+import com.kayde.quizrenderer.ui.theme.Typography;
 
-/** Small pill-shaped labels used across cards, lists and detail headers. */
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.border.EmptyBorder;
+import java.awt.Color;
+
+/** Small pill labels for metadata rows (subject, visibility, source app). */
 public final class Badges {
 
-    private Badges() {}
-
-    public static JLabel pill(String text, Color fg) {
-        JLabel l = new JLabel(text);
-        l.setForeground(fg);
-        l.setFont(l.getFont().deriveFont(10f));
-        l.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(fg.brighter(), 1, true),
-                new EmptyBorder(1, 5, 1, 5)));
-        return l;
+    private Badges() {
     }
 
+    /** Outlined pill in a semantic colour, e.g. "Access code required". */
+    public static JLabel pill(String text, Color color) {
+        JLabel label = new JLabel(text);
+        label.setForeground(color);
+        label.setFont(Typography.small());
+        label.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(Palette.tint(color, 0.45f), 1, true),
+                new EmptyBorder(2, 8, 2, 8)));
+        return label;
+    }
+
+    /** Neutral outlined chip for metadata tags. */
+    public static JLabel chip(String text) {
+        JLabel label = new JLabel(text);
+        label.setForeground(Palette.mutedText());
+        label.setFont(Typography.small());
+        label.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(Palette.border(), 1, true),
+                new EmptyBorder(2, 8, 2, 8)));
+        return label;
+    }
+
+    /** Plain, muted label used between pills. */
     public static JLabel muted(String text) {
-        JLabel l = new JLabel(text);
-        l.setFont(l.getFont().deriveFont(10f));
-        l.setBorder(new EmptyBorder(1, 5, 1, 5));
-        l.setForeground(UIManager.getColor("Label.disabledForeground"));
-        if (l.getForeground() == null) l.setForeground(Color.GRAY);
-        return l;
+        JLabel label = new JLabel(text);
+        label.setFont(Typography.small());
+        label.setForeground(Palette.mutedText());
+        label.setBorder(new EmptyBorder(1, 6, 1, 6));
+        return label;
     }
 
+    /** A horizontal row of badges with even spacing. */
     public static JPanel row(JComponent... items) {
-        JPanel p = new JPanel();
-        p.setOpaque(false);
-        p.setLayout(new BoxLayout(p, BoxLayout.X_AXIS));
+        JPanel panel = new JPanel();
+        panel.setOpaque(false);
+        panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
         for (JComponent item : items) {
-            p.add(item);
-            p.add(Box.createHorizontalStrut(4));
+            panel.add(item);
         }
-        return p;
+        return panel;
     }
 }

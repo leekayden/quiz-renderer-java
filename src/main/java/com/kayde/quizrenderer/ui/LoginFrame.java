@@ -4,232 +4,343 @@ import com.kayde.quizrenderer.core.auth.AuthService;
 import com.kayde.quizrenderer.core.config.AppConfig;
 import com.kayde.quizrenderer.core.config.EnvImporter;
 import com.kayde.quizrenderer.core.db.Database;
+import com.kayde.quizrenderer.ui.components.Buttons;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
+import com.kayde.quizrenderer.ui.components.Panels;
 import com.kayde.quizrenderer.ui.components.Tasks;
-import com.kayde.quizrenderer.ui.theme.ThemeManager;
+import com.kayde.quizrenderer.ui.theme.Palette;
+import com.kayde.quizrenderer.ui.theme.Typography;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JPasswordField;
+import javax.swing.JTextField;
+import javax.swing.JToggleButton;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
- * Sign-in / registration window. Also hosts guest mode and handoff-link
- * login. On success hands the session to the MainFrame.
+ * Sign-in window: password sign-in, account creation, Google, a handoff link and
+ * guest mode.
+ *
+ * <p>Sign-in and registration are two cards of one panel, so switching modes
+ * keeps the window in place. Each card owns its own fields: a Swing component can
+ * live in only one container, and sharing them moves them into the hidden card.
+ *
+ * <p>The page sits in the north of a border layout, so a taller window leaves
+ * empty space at the bottom instead of stretching the form.
  */
 public final class LoginFrame extends JFrame {
 
+    /** Called once authentication succeeds; {@code guest} marks the anonymous path. */
     public interface LoginListener {
         void onAuthenticated(boolean guest);
     }
+
+    private static final int FORM_WIDTH = 420;
 
     private final AppConfig config;
     private final AuthService auth = new AuthService();
     private final LoginListener listener;
 
-    private final JTextField emailField = new JTextField(18);
-    private final JPasswordField passwordField = new JPasswordField(18);
-    private final JTextField nameField = new JTextField(18);
-    private final JLabel statusLabel = new JLabel(" ");
-    private final JButton primaryButton = new JButton("Sign in");
-    private boolean registerMode = false;
+    private final JPanel formSlot = new JPanel(new BorderLayout());
+    private final JPanel signInCard;
+    private final JPanel registerCard;
+    private final JLabel statusLabel = Labels.small(" ");
+    private final JButton google = Buttons.secondary("Sign in with Google", this::signInWithGoogle);
+    private final JButton guest = Buttons.secondary("Continue as guest", this::continueAsGuest);
+
+    private final JTextField signInEmail = new JTextField(20);
+    private final JPasswordField signInPassword = new JPasswordField(20);
+    private final JButton signInButton = Buttons.primary("Sign in", () -> submit(false));
+
+    private final JTextField registerName = new JTextField(20);
+    private final JTextField registerEmail = new JTextField(20);
+    private final JPasswordField registerPassword = new JPasswordField(20);
+    private final JButton registerButton = Buttons.primary("Create account", () -> submit(true));
 
     public LoginFrame(AppConfig config, LoginListener listener) {
         this.config = config;
         this.listener = listener;
+        this.signInCard = buildSignInCard();
+        this.registerCard = buildRegisterCard();
+
         setTitle("Quiz Renderer — Sign in");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setResizable(false);
-        buildUi();
-        pack();
+        setContentPane(buildContent());
+        showMode(false);
         setLocationRelativeTo(null);
-    }
-
-    private void buildUi() {
-        JPanel root = new JPanel(new MigLayout("fill, insets 24, wrap 1", "[430!]"));
-
-        JLabel title = Tasks.heading("Welcome to Quiz Renderer", 20f);
-        JLabel subtitle = Tasks.muted("Sign in to save attempts, or continue as a guest.");
-        statusLabel.getAccessibleContext().setAccessibleName("Sign-in status");
-
-        JPanel form = new JPanel(new MigLayout("insets 0, wrap 2, hidemode 3", "[][grow]"));
-        nameField.setToolTipText("Shown on your attempts");
-
-        JLabel nameLabel = new JLabel("Name:");
-        nameLabel.setLabelFor(nameField);
-        JLabel emailLabel = new JLabel("Email:");
-        emailLabel.setLabelFor(emailField);
-        JLabel passwordLabel = new JLabel("Password:");
-        passwordLabel.setLabelFor(passwordField);
-        form.add(nameLabel, "cell 0 0");
-        form.add(nameField, "cell 1 0, growx");
-        form.add(emailLabel, "cell 0 1");
-        form.add(emailField, "cell 1 1, growx");
-        form.add(passwordLabel, "cell 0 2");
-        form.add(passwordField, "cell 1 2, growx");
-        emailField.getAccessibleContext().setAccessibleName("Email address");
-        passwordField.getAccessibleContext().setAccessibleName("Password");
-
-        nameField.setVisible(false);
-
-        JPanel buttonRow = new JPanel(new MigLayout("insets 0, wrap 1, alignx center", "[]"));
-        primaryButton.addActionListener(e -> submit());
-        JButton toggle = Tasks.linkLike("Create an account", this::toggleMode);
-        buttonRow.add(primaryButton, "alignx center");
-        buttonRow.add(toggle, "alignx center");
-        form.add(buttonRow, "span 2, growx, gaptop 10");
-
-        JPanel handoff = new JPanel(new MigLayout("insets 12 0 0 0, wrap 1", "[grow]"));
-        JTextField handoffUrl = new JTextField();
-        handoffUrl.getAccessibleContext().setAccessibleName("Source app handoff URL");
-        handoffUrl.setToolTipText("Paste the full handoff URL provided by a source app.");
-        JButton handoffGo = new JButton("Use handoff link");
-        handoff.add(Tasks.muted("Paste the full handoff URL provided by a source app."));
-        JPanel hRow = new JPanel(new MigLayout("insets 0, wrap 2", "[grow][]"));
-        hRow.add(handoffUrl, "growx");
-        hRow.add(handoffGo);
-        handoff.add(hRow);
-        handoff.setVisible(false);
-        JToggleButton handoffToggle = new JToggleButton("Use a handoff link");
-        handoffToggle.putClientProperty("JButton.buttonType", "flat");
-        handoffToggle.setToolTipText("Sign in using a link from a source app");
-        handoffToggle.addActionListener(e -> {
-            handoff.setVisible(handoffToggle.isSelected());
-            pack();
-        });
-        handoffGo.addActionListener(e -> {
-            String url = handoffUrl.getText().trim();
-            if (url.isEmpty()) return;
-            int i = url.indexOf("/handoff/");
-            if (i < 0) {
-                setStatus("Not a handoff link — expected a URL containing /handoff/", true);
-                return;
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                signInEmail.requestFocusInWindow();
             }
-            useHandoff(url.substring(i + "/handoff/".length()));
         });
-
-        JButton guest = new JButton("Continue as Guest");
-        guest.setToolTipText("Browse and take quizzes; attempts are not saved");
-        guest.addActionListener(e -> {
-            config.set("guest", "true");
-            config.persist();
-            listener.onAuthenticated(true);
-            dispose();
-        });
-        JButton google = new JButton("Sign in with Google");
-        google.setToolTipText("Continue securely in your browser");
-        google.addActionListener(e -> {
-            setStatus("Waiting for browser sign-in…", false);
-            google.setEnabled(false);
-            Tasks.run("Google sign-in",
-                    () -> com.kayde.quizrenderer.core.auth.DesktopOAuth.run(config, auth),
-                    result -> {
-                        google.setEnabled(true);
-                        if (result.success()) {
-                            listener.onAuthenticated(false);
-                            dispose();
-                        } else {
-                            if (result.error() != null && result.error().contains("\n")) {
-                                JOptionPane.showMessageDialog(LoginFrame.this, result.error(),
-                                        "Google sign-in", JOptionPane.WARNING_MESSAGE);
-                                setStatus("Google sign-in unavailable — see dialog.", true);
-                            } else {
-                                setStatus(result.error(), true);
-                            }
-                        }
-                    },
-                    err -> {
-                        google.setEnabled(true);
-                        setStatus(err.getMessage(), true);
-                    });
-        });
-
-        root.add(title, "alignx center");
-        root.add(subtitle, "alignx center, wrap 8");
-        root.add(form, "growx");
-        root.add(statusLabel, "growx, gaptop 6");
-        root.add(new JSeparator(), "growx, gaptop 10");
-        root.add(google, "growx, gaptop 10");
-        root.add(guest, "growx, gaptop 6");
-        root.add(handoffToggle, "alignx center, gaptop 4");
-        root.add(handoff, "growx");
-
-        setContentPane(root);
-        getRootPane().setDefaultButton(primaryButton);
     }
 
-    private void toggleMode() {
-        registerMode = !registerMode;
-        nameField.setVisible(registerMode);
-        primaryButton.setText(registerMode ? "Create account" : "Sign in");
-        setStatus(registerMode ? "Passwords must be at least 8 characters." : " ", false);
+    /** Opens the sign-in window on the event dispatch thread. */
+    public static void open(AppConfig config, LoginListener listener) {
+        SwingUtilities.invokeLater(() -> new LoginFrame(config, listener).setVisible(true));
+    }
+
+    private JPanel buildContent() {
+        JPanel form = new JPanel(new MigLayout(
+                "fillx, insets 28 28 22 28, wrap 1", "[" + FORM_WIDTH + "!]"));
+
+        form.add(Labels.title("Quiz Renderer"), "alignx center");
+        JLabel tagline = Labels.description("Sign in to save attempts, or continue as a guest.");
+        tagline.setHorizontalAlignment(SwingConstants.CENTER);
+        form.add(tagline, "growx, gapbottom 18");
+
+        form.add(formSlot, "growx");
+
+        form.add(statusLabel, "growx, gaptop 4");
+        form.add(Panels.separator(), "growx, gaptop 14, gapbottom 12");
+        form.add(google, "growx");
+        form.add(guest, "growx, gaptop 6");
+        form.add(handoffSection(), "growx, gaptop 12");
+
+        JPanel root = new JPanel(new BorderLayout());
+        root.add(form, BorderLayout.NORTH);
+        return root;
+    }
+
+    private JPanel buildSignInCard() {
+        JPanel card = Panels.card();
+        card.add(Labels.heading("Sign in"), "growx");
+        card.add(field("Email", signInEmail), "growx, gaptop 10");
+        card.add(field("Password", signInPassword), "growx, gaptop 8");
+        card.add(signInButton, "growx, gaptop 14");
+        card.add(Buttons.compactLink("Create an account instead", () -> showMode(true)),
+                "alignx center, gaptop 6");
+        return card;
+    }
+
+    private JPanel buildRegisterCard() {
+        JPanel card = Panels.card();
+        card.add(Labels.heading("Create account"), "growx");
+        card.add(field("Name", registerName), "growx, gaptop 10");
+        card.add(field("Email", registerEmail), "growx, gaptop 8");
+        card.add(field("Password", registerPassword), "growx, gaptop 8");
+        card.add(Labels.small("At least 8 characters."), "growx");
+        card.add(registerButton, "growx, gaptop 14");
+        card.add(Buttons.compactLink("I already have an account", () -> showMode(false)),
+                "alignx center, gaptop 6");
+        return card;
+    }
+
+    /** Caption above the input: reads as one block and does not need a second column. */
+    private JComponent field(String label, JComponent input) {
+        JPanel block = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
+        block.setOpaque(false);
+        JLabel caption = Labels.small(label);
+        caption.setLabelFor(input);
+        block.add(caption, "growx");
+        block.add(input, "growx");
+        return block;
+    }
+
+    private JComponent handoffSection() {
+        JPanel container = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
+        container.setOpaque(false);
+
+        JTextField url = new JTextField();
+        url.setToolTipText("Paste the handoff URL from the app you came from");
+        url.getAccessibleContext().setAccessibleName("Handoff link");
+        JButton use = Buttons.secondary("Sign in", () -> useHandoff(url.getText()));
+
+        JPanel row = new JPanel(new MigLayout("insets 0", "[grow]8[]"));
+        row.setOpaque(false);
+        row.add(url, "growx");
+        row.add(use);
+        row.setVisible(false);
+
+        JToggleButton disclosure = new JToggleButton("I have a handoff link");
+        disclosure.putClientProperty("JButton.buttonType", "borderless");
+        disclosure.setFont(Typography.small());
+        disclosure.setForeground(Palette.mutedText());
+        disclosure.addActionListener(e -> {
+            row.setVisible(disclosure.isSelected());
+            revalidate();
+            repaint();
+            if (disclosure.isSelected()) {
+                url.requestFocusInWindow();
+            }
+        });
+
+        container.add(disclosure, "alignx center, growx");
+        container.add(row, "growx, gaptop 4");
+        return container;
+    }
+
+    private void showMode(boolean register) {
+        formSlot.removeAll();
+        formSlot.add(register ? registerCard : signInCard, BorderLayout.CENTER);
+        formSlot.revalidate();
+        formSlot.repaint();
+        getRootPane().setDefaultButton(register ? registerButton : signInButton);
+        setStatus(register ? "Passwords must be at least 8 characters." : " ", false);
+        (register ? registerName : signInEmail).requestFocusInWindow();
         pack();
     }
 
-    private void submit() {
-        setStatus("Working…", false);
-        primaryButton.setEnabled(false);
-        String email = emailField.getText().trim();
-        String password = new String(passwordField.getPassword());
-        String name = nameField.getText().trim();
+    private void submit(boolean register) {
+        String email = (register ? registerEmail : signInEmail).getText().trim();
+        String password = new String((register ? registerPassword : signInPassword).getPassword());
+        String name = registerName.getText().trim();
+        if (email.isEmpty() || password.isEmpty() || (register && name.isEmpty())) {
+            setStatus("Fill in every field to continue.", true);
+            return;
+        }
 
-        Tasks.run(registerMode ? "Registration" : "Sign-in",
-                () -> registerMode ? auth.register(name, email, password) : auth.login(email, password),
+        setBusy(true, "Working…");
+        Tasks.run(register ? "Registration" : "Sign-in",
+                () -> register ? auth.register(name, email, password) : auth.login(email, password),
                 result -> {
-                    primaryButton.setEnabled(true);
+                    setBusy(false, " ");
                     if (result.success()) {
-                        listener.onAuthenticated(false);
-                        dispose();
+                        authenticated();
                     } else {
                         setStatus(result.error(), true);
                     }
                 },
-                err -> {
-                    primaryButton.setEnabled(true);
-                    setStatus(err.getMessage(), true);
+                error -> {
+                    setBusy(false, " ");
+                    setStatus(Dialogs.describe(error), true);
                 });
     }
 
-    private void useHandoff(String token) {
-        setStatus("Claiming handoff token…", false);
-        Tasks.run("Handoff login", () -> auth.loginWithHandoffToken(token),
+    private void signInWithGoogle() {
+        setBusy(true, "Waiting for browser sign-in…");
+        Tasks.run("Google sign-in", () -> com.kayde.quizrenderer.core.auth.DesktopOAuth.run(config, auth),
                 result -> {
+                    setBusy(false, " ");
                     if (result.success()) {
-                        listener.onAuthenticated(false);
-                        dispose();
+                        authenticated();
                     } else {
                         setStatus(result.error(), true);
                     }
                 },
-                err -> setStatus(err.getMessage(), true));
+                error -> {
+                    setBusy(false, " ");
+                    setStatus(Dialogs.describe(error), true);
+                });
+    }
+
+    private void useHandoff(String url) {
+        String token = handoffToken(url == null ? "" : url.trim());
+        if (token == null) {
+            setStatus("That is not a handoff link: the URL must contain /handoff/.", true);
+            return;
+        }
+        setBusy(true, "Claiming handoff link…");
+        Tasks.run("Handoff sign-in", () -> auth.loginWithHandoffToken(token),
+                result -> {
+                    setBusy(false, " ");
+                    if (result.success()) {
+                        authenticated();
+                    } else {
+                        setStatus(result.error(), true);
+                    }
+                },
+                error -> {
+                    setBusy(false, " ");
+                    setStatus(Dialogs.describe(error), true);
+                });
+    }
+
+    /** Extracts the token from {@code .../handoff/<token>}, or null when absent. */
+    static String handoffToken(String url) {
+        String marker = "/handoff/";
+        int start = url.indexOf(marker);
+        if (start < 0) {
+            return null;
+        }
+        String token = url.substring(start + marker.length()).trim();
+        int end = indexOfAny(token, '/', '?', '#');
+        if (end >= 0) {
+            token = token.substring(0, end);
+        }
+        return token.isBlank() ? null : token;
+    }
+
+    private static int indexOfAny(String text, char... chars) {
+        int found = -1;
+        for (char c : chars) {
+            int index = text.indexOf(c);
+            if (index >= 0 && (found < 0 || index < found)) {
+                found = index;
+            }
+        }
+        return found;
+    }
+
+    private void continueAsGuest() {
+        listener.onAuthenticated(true);
+        dispose();
+    }
+
+    private void authenticated() {
+        listener.onAuthenticated(false);
+        dispose();
+    }
+
+    private void setBusy(boolean busy, String message) {
+        signInButton.setEnabled(!busy);
+        registerButton.setEnabled(!busy);
+        google.setEnabled(!busy);
+        guest.setEnabled(!busy);
+        setStatus(message, false);
     }
 
     private void setStatus(String message, boolean error) {
-        statusLabel.setText(message == null || message.isEmpty() ? " " : message);
-        statusLabel.setForeground(error ? ThemeManager.danger() : ThemeManager.mutedFg());
+        statusLabel.setText(message == null || message.isBlank() ? " " : message);
+        statusLabel.setForeground(error ? Palette.danger() : Palette.mutedText());
     }
 
-    /** First-run helper: import DB credentials from the sibling web repo's .env. */
+    /** First-run helper: import database credentials from the sibling web repo. */
     public static boolean offerEnvImport(AppConfig config, Component parent) {
-        var envPath = EnvImporter.defaultWebEnvPath();
-        if (config.isConfigured() || !java.nio.file.Files.exists(envPath)) {
+        Path envPath = EnvImporter.defaultWebEnvPath();
+        if (config.isConfigured() || !Files.exists(envPath)) {
             return config.isConfigured();
         }
-        int choice = JOptionPane.showConfirmDialog(parent,
+        boolean importNow = Dialogs.confirm(parent, "First run",
                 "No database credentials found.\nImport them from the sibling web app's .env?\n"
-                        + envPath,
-                "First run", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (choice == JOptionPane.YES_OPTION) {
-            try {
-                var imported = EnvImporter.fromDatabaseUrl(
-                        EnvImporter.parseEnvFile(envPath).get("DATABASE_URL"));
-                EnvImporter.apply(config, imported);
-                config.persist();
-                Database.init(config);
-                return true;
-            } catch (Exception e) {
-                JOptionPane.showMessageDialog(parent,
-                        "Import failed: " + e.getMessage(), "First run", JOptionPane.ERROR_MESSAGE);
-            }
+                        + envPath, "Import");
+        if (!importNow) {
+            return false;
         }
-        return false;
+        try {
+            var imported = EnvImporter.fromDatabaseUrl(
+                    EnvImporter.parseEnvFile(envPath).get("DATABASE_URL"));
+            EnvImporter.apply(config, imported);
+            config.persist();
+        } catch (Exception e) {
+            Dialogs.error(parent, "First run",
+                    "Could not read the database settings: " + Dialogs.describe(e));
+            return false;
+        }
+
+        // The credentials are saved. Opening the pool is a separate
+        // outcome: an unreachable server leaves the app offline, not
+        // unconfigured.
+        try {
+            Database.init(config);
+        } catch (RuntimeException error) {
+            System.err.println("Database unavailable: " + Dialogs.describe(error));
+        }
+        return true;
     }
 }

@@ -115,25 +115,97 @@ public final class QuizMutations {
     }
 
     public void delete(String quizId) throws Exception {
-        try (Connection c = Database.connection();
-             PreparedStatement st = c.prepareStatement("DELETE FROM Quiz WHERE id = ?")) {
-            st.setString(1, quizId);
-            st.executeUpdate();
+        deleteAll(List.of(quizId));
+    }
+
+    public void deleteAll(List<String> quizIds) throws Exception {
+        if (quizIds == null || quizIds.isEmpty()) {
+            return;
+        }
+        Connection c = Database.connection();
+        try {
+            c.setAutoCommit(false);
+            try (PreparedStatement st = c.prepareStatement("DELETE FROM Quiz WHERE id = ?")) {
+                for (String quizId : quizIds) {
+                    st.setString(1, quizId);
+                    st.addBatch();
+                }
+                st.executeBatch();
+            }
+            c.commit();
+        } catch (Exception e) {
+            c.rollback();
+            throw e;
+        } finally {
+            c.close();
+        }
+    }
+
+    /** Expire immediately: move active quiz(zes) into the archived state. */
+    public void expire(String quizId) throws Exception {
+        expireAll(List.of(quizId));
+    }
+
+    public void expireAll(List<String> quizIds) throws Exception {
+        if (quizIds == null || quizIds.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        Instant expiredAt = now.minusSeconds(1);
+        Connection c = Database.connection();
+        try {
+            c.setAutoCommit(false);
+            try (PreparedStatement st = c.prepareStatement(
+                    "UPDATE Quiz SET expiresAt = ?, updatedAt = ? WHERE id = ?")) {
+                for (String quizId : quizIds) {
+                    st.setTimestamp(1, Timestamp.from(expiredAt));
+                    st.setTimestamp(2, Timestamp.from(now));
+                    st.setString(3, quizId);
+                    st.addBatch();
+                }
+                st.executeBatch();
+            }
+            c.commit();
+        } catch (Exception e) {
+            c.rollback();
+            throw e;
+        } finally {
+            c.close();
         }
     }
 
     /** Restore: move an archived quiz back by setting a future expiresAt. */
     public void restore(String quizId, Instant newExpiresAt) throws Exception {
+        restoreAll(List.of(quizId), newExpiresAt);
+    }
+
+    public void restoreAll(List<String> quizIds, Instant newExpiresAt) throws Exception {
+        if (quizIds == null || quizIds.isEmpty()) {
+            return;
+        }
         if (!newExpiresAt.isAfter(Instant.now())) {
             throw new IllegalArgumentException("New expiry must be in the future");
         }
-        try (Connection c = Database.connection();
-             PreparedStatement st = c.prepareStatement(
-                     "UPDATE Quiz SET expiresAt = ?, updatedAt = ? WHERE id = ?")) {
-            st.setTimestamp(1, Timestamp.from(newExpiresAt));
-            st.setTimestamp(2, Timestamp.from(Instant.now()));
-            st.setString(3, quizId);
-            st.executeUpdate();
+        Instant now = Instant.now();
+        Connection c = Database.connection();
+        try {
+            c.setAutoCommit(false);
+            try (PreparedStatement st = c.prepareStatement(
+                    "UPDATE Quiz SET expiresAt = ?, updatedAt = ? WHERE id = ?")) {
+                for (String quizId : quizIds) {
+                    st.setTimestamp(1, Timestamp.from(newExpiresAt));
+                    st.setTimestamp(2, Timestamp.from(now));
+                    st.setString(3, quizId);
+                    st.addBatch();
+                }
+                st.executeBatch();
+            }
+            c.commit();
+        } catch (Exception e) {
+            c.rollback();
+            throw e;
+        } finally {
+            c.close();
         }
     }
 

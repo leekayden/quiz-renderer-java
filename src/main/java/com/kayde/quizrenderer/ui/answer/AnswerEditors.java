@@ -16,10 +16,18 @@ import java.util.function.Consumer;
 
 /**
  * The seven answer editors. Each edits one draft response and reports it to
- * the attempt frame through {@link #onResponse}. Responses use the same
- * shapes as the web app: String / Boolean / List&lt;String&gt; / Map.
+ * the attempt through {@link #onResponse}. Responses use the same shapes as
+ * the web app: String / Boolean / List&lt;String&gt; / Map.
+ *
+ * <p>Stock components at look-and-feel defaults: a radio button or a check
+ * box beside the option text, a text area, a list with Up and Down buttons, a
+ * dropdown. The option text is a {@link MarkdownPane}, because an option may
+ * hold Markdown or LaTeX.
  */
 public final class AnswerEditors {
+
+    /** Rows an ordering list shows before it scrolls. */
+    private static final int MAX_VISIBLE_ITEMS = 8;
 
     private AnswerEditors() {}
 
@@ -37,22 +45,42 @@ public final class AnswerEditors {
         };
     }
 
+    /**
+     * Makes an editor with options show a response, without reporting it back.
+     * A number key uses this: the answer changes under the editor, and the
+     * editor follows it in place instead of being rebuilt. The selection
+     * moves straight to its place, with no click animation. An editor without
+     * options, such as a text box, has nothing to show this way.
+     */
+    public static void show(JComponent editor, Object response) {
+        if (editor.getClientProperty(SHOWN_RESPONSE) instanceof Consumer<?> show) {
+            @SuppressWarnings("unchecked")
+            Consumer<Object> accept = (Consumer<Object>) show;
+            accept.accept(response);
+        }
+    }
+
+    /** What an editor calls to show a response; only editors with options have one. */
+    private static final Object SHOWN_RESPONSE = new Object();
+
+    private static <T extends JComponent> T showing(T editor, Consumer<Object> show) {
+        editor.putClientProperty(SHOWN_RESPONSE, show);
+        return editor;
+    }
+
     // ── single ───────────────────────────────────────────────────────────
 
     private static JComponent single(Question q, String selected, Consumer<Object> onResponse) {
         JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1, gapy 4"));
-        panel.setOpaque(false);
         ButtonGroup group = new ButtonGroup();
+        Map<String, JRadioButton> buttons = new LinkedHashMap<>();
         for (QOption opt : orEmpty(q.options())) {
             JRadioButton b = new JRadioButton();
-            b.setOpaque(false);
             b.getAccessibleContext().setAccessibleName(MarkdownPane.plainText(opt.label()));
             group.add(b);
             MarkdownPane label = new MarkdownPane(true);
-            label.setFont(label.getFont().deriveFont(12f));
             label.setMarkdown(opt.label());
             label.setFocusable(false);
-            label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             JPanel row = optionRow(b, label);
             if (opt.id().equals(selected)) b.setSelected(true);
             b.addActionListener(e -> onResponse.accept(opt.id()));
@@ -60,44 +88,48 @@ public final class AnswerEditors {
             label.addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override
                 public void mouseClicked(java.awt.event.MouseEvent e) {
-                    b.doClick();
+                    if (b.isEnabled()) {
+                        b.doClick();
+                    }
                 }
             });
+            buttons.put(opt.id(), b);
             panel.add(row, "growx");
         }
-        return panel;
+        return showing(panel, chosen -> buttons.forEach((id, button) -> button.setSelected(id.equals(chosen))));
     }
 
     // ── multiple ─────────────────────────────────────────────────────────
 
     private static JComponent multiple(Question q, List<String> selected, Consumer<Object> onResponse) {
         JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1, gapy 4"));
-        panel.setOpaque(false);
         List<JCheckBox> boxes = new ArrayList<>();
+        Map<String, JCheckBox> byId = new LinkedHashMap<>();
         for (QOption opt : orEmpty(q.options())) {
             JCheckBox b = new JCheckBox();
-            b.setOpaque(false);
             b.getAccessibleContext().setAccessibleName(MarkdownPane.plainText(opt.label()));
             if (selected.contains(opt.id())) b.setSelected(true);
             MarkdownPane label = new MarkdownPane(true);
-            label.setFont(label.getFont().deriveFont(12f));
             label.setMarkdown(opt.label());
             label.setFocusable(false);
-            label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             JPanel row = optionRow(b, label);
             label.addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override
                 public void mouseClicked(java.awt.event.MouseEvent e) {
+                    if (!b.isEnabled()) {
+                        return;
+                    }
                     b.setSelected(!b.isSelected());
                     fireMultiple(boxes, q, onResponse);
                 }
             });
             b.addActionListener(e -> fireMultiple(boxes, q, onResponse));
             boxes.add(b);
+            byId.put(opt.id(), b);
             b.putClientProperty("optId", opt.id());
             panel.add(row, "growx");
         }
-        return panel;
+        return showing(panel, chosen -> byId.forEach((id, box) -> box.setSelected(list(chosen).contains(id))));
     }
 
     private static void fireMultiple(List<JCheckBox> boxes, Question q, Consumer<Object> onResponse) {
@@ -112,11 +144,8 @@ public final class AnswerEditors {
 
     private static JComponent trueFalse(Boolean selected, Consumer<Object> onResponse) {
         JPanel panel = new JPanel(new MigLayout("insets 0", "[]16[]"));
-        panel.setOpaque(false);
         JRadioButton trueB = new JRadioButton("True");
         JRadioButton falseB = new JRadioButton("False");
-        trueB.setOpaque(false);
-        falseB.setOpaque(false);
         ButtonGroup group = new ButtonGroup();
         group.add(trueB);
         group.add(falseB);
@@ -126,15 +155,22 @@ public final class AnswerEditors {
         falseB.addActionListener(e -> onResponse.accept(Boolean.FALSE));
         panel.add(trueB);
         panel.add(falseB);
-        return panel;
+        return showing(panel, chosen -> {
+            trueB.setSelected(Boolean.TRUE.equals(chosen));
+            falseB.setSelected(Boolean.FALSE.equals(chosen));
+        });
     }
 
     // ── short answer (+ virtual keyboard) ────────────────────────────────
 
     public static JComponent shortAnswer(String existing, Consumer<Object> onResponse, boolean withKeyboard) {
         JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
-        panel.setOpaque(false);
-        JTextField field = new JTextField(existing == null ? "" : existing, 30);
+        // An open-ended answer does not fit on one line: four lines that wrap,
+        // with its own scrollbar once the text outgrows the box.
+        JTextArea field = new JTextArea(existing == null ? "" : existing, 4, 30);
+        field.setLineWrap(true);
+        field.setWrapStyleWord(true);
+        field.setToolTipText("Enter checks your answer; Shift+Enter starts a new line");
         field.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             public void insertUpdate(javax.swing.event.DocumentEvent e) {
                 onResponse.accept(field.getText());
@@ -148,7 +184,10 @@ public final class AnswerEditors {
                 onResponse.accept(field.getText());
             }
         });
-        panel.add(field, "growx, wrap 2");
+        JScrollPane scroll = new JScrollPane(field);
+        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
+        panel.add(scroll, "growx, wrap 2");
         if (withKeyboard) {
             VirtualKeyboardPanel vk = new VirtualKeyboardPanel(text -> {
                 int pos = field.getCaretPosition();
@@ -167,89 +206,88 @@ public final class AnswerEditors {
 
     // ── ordering ─────────────────────────────────────────────────────────
 
+    /**
+     * The items in a list beside Up and Down buttons, the way a desktop app
+     * reorders a list. Moving an item reports the whole order, so the response
+     * is simply the list from top to bottom.
+     */
     private static JComponent ordering(Question q, List<String> current, Consumer<Object> onResponse) {
-        // Present items in their stored (or authored) order with move controls.
-        List<QOption> seed = new ArrayList<>(orEmpty(q.items()));
-        if (!current.isEmpty()) {
-            // Reorder to match the saved response order.
-            List<QOption> reordered = new ArrayList<>();
-            for (String id : current) {
-                seed.stream().filter(i -> i.id().equals(id)).findFirst().ifPresent(reordered::add);
-            }
-            for (QOption i : seed) {
-                if (current.stream().noneMatch(id -> id.equals(i.id()))) reordered.add(i);
-            }
-            seed = reordered;
+        DefaultListModel<QOption> model = new DefaultListModel<>();
+        for (QOption item : orderedItems(orEmpty(q.items()), current)) {
+            model.addElement(item);
         }
-        final List<QOption> items = seed;
 
-        JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1, gapy 3"));
-        panel.setOpaque(false);
+        JList<QOption> list = new JList<>(model);
+        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        list.setVisibleRowCount(Math.min(Math.max(model.size(), 1), MAX_VISIBLE_ITEMS));
+        list.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> source, Object value, int index,
+                                                          boolean selected, boolean cellHasFocus) {
+                return super.getListCellRendererComponent(source,
+                        ((QOption) value).label(), index, selected, cellHasFocus);
+            }
+        });
 
-        for (int i = 0; i < items.size(); i++) {
-            QOption opt = items.get(i);
-            JPanel row = new JPanel(new MigLayout("insets 0", "[]8[grow][][]"));
-            row.setOpaque(false);
-            JLabel rank = new JLabel((i + 1) + ".");
-            rank.setFont(rank.getFont().deriveFont(Font.BOLD));
-            JLabel label = new JLabel(opt.label());
-            JButton up = smallButton("Up");
-            JButton down = smallButton("Down");
-            int idx = i;
-            up.addActionListener(e -> {
-                if (idx > 0) {
-                    items.add(idx - 1, items.remove(idx));
-                    rebuildOrdering(panel, items, onResponse);
-                }
-            });
-            down.addActionListener(e -> {
-                if (idx < items.size() - 1) {
-                    items.add(idx + 1, items.remove(idx));
-                    rebuildOrdering(panel, items, onResponse);
-                }
-            });
-            row.add(rank);
-            row.add(label, "growx");
-            row.add(up);
-            row.add(down);
-            panel.add(row, "growx");
-        }
+        JButton up = new JButton("Up");
+        JButton down = new JButton("Down");
+        up.setEnabled(false);
+        down.setEnabled(false);
+        list.addListSelectionListener(event -> {
+            int index = list.getSelectedIndex();
+            up.setEnabled(index > 0);
+            down.setEnabled(index >= 0 && index < model.size() - 1);
+        });
+        Consumer<Integer> move = steps -> {
+            int index = list.getSelectedIndex();
+            int target = index + steps;
+            if (index < 0 || target < 0 || target >= model.size()) {
+                return;
+            }
+            QOption item = model.remove(index);
+            model.add(target, item);
+            list.setSelectedIndex(target);
+            onResponse.accept(ids(model));
+        };
+        up.addActionListener(e -> move.accept(-1));
+        down.addActionListener(e -> move.accept(1));
+
+        JPanel panel = new JPanel(new BorderLayout(8, 0));
+        JScrollPane scroll = new JScrollPane(list);
+        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        panel.add(scroll, BorderLayout.CENTER);
+        JPanel column = new JPanel(new GridLayout(0, 1, 0, 4));
+        column.add(up);
+        column.add(down);
+        // North, so the buttons keep their own height however tall the list grows.
+        JPanel side = new JPanel(new BorderLayout());
+        side.add(column, BorderLayout.NORTH);
+        panel.add(side, BorderLayout.EAST);
         return panel;
     }
 
-    private static void rebuildOrdering(JPanel panel, List<QOption> items, Consumer<Object> onResponse) {
-        panel.removeAll();
-        for (int i = 0; i < items.size(); i++) {
-            QOption opt = items.get(i);
-            JPanel row = new JPanel(new MigLayout("insets 0", "[]8[grow][][]"));
-            row.setOpaque(false);
-            JLabel rank = new JLabel((i + 1) + ".");
-            rank.setFont(rank.getFont().deriveFont(Font.BOLD));
-            JLabel label = new JLabel(opt.label());
-            JButton up = smallButton("Up");
-            JButton down = smallButton("Down");
-            int idx = i;
-            up.addActionListener(e -> {
-                if (idx > 0) {
-                    items.add(idx - 1, items.remove(idx));
-                    rebuildOrdering(panel, items, onResponse);
-                }
-            });
-            down.addActionListener(e -> {
-                if (idx < items.size() - 1) {
-                    items.add(idx + 1, items.remove(idx));
-                    rebuildOrdering(panel, items, onResponse);
-                }
-            });
-            row.add(rank);
-            row.add(label, "growx");
-            row.add(up);
-            row.add(down);
-            panel.add(row, "growx");
+    /** The items in the order the attempt saved, then any item the save left out. */
+    private static List<QOption> orderedItems(List<QOption> authored, List<String> saved) {
+        List<QOption> items = new ArrayList<>(authored);
+        if (saved.isEmpty()) {
+            return items;
         }
-        panel.revalidate();
-        panel.repaint();
-        onResponse.accept(items.stream().map(QOption::id).toList());
+        List<QOption> ordered = new ArrayList<>();
+        for (String id : saved) {
+            items.stream().filter(i -> i.id().equals(id)).findFirst().ifPresent(ordered::add);
+        }
+        for (QOption item : items) {
+            if (saved.stream().noneMatch(id -> id.equals(item.id()))) ordered.add(item);
+        }
+        return ordered;
+    }
+
+    private static List<String> ids(DefaultListModel<QOption> model) {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < model.size(); i++) {
+            ids.add(model.get(i).id());
+        }
+        return ids;
     }
 
     // ── fill blank ───────────────────────────────────────────────────────
@@ -266,11 +304,15 @@ public final class AnswerEditors {
         String text = q.text() == null ? "" : q.text();
         java.util.List<String> parts = new ArrayList<>(
                 java.util.Arrays.asList(text.split("\\{\\{blank}}", -1)));
-        JPanel panel = new JPanel(new MigLayout("insets 0, wrap", "[]"));
-        panel.setOpaque(false);
-        panel.add(wrapText(parts.get(0)), "");
+        // The parts flow like a sentence: text, field, text. A part that does
+        // not fit starts the next row whole, and the panel grows to hold it.
+        JPanel panel = new JPanel(new WrappingFlowLayout());
+        panel.add(wrapText(parts.get(0)));
         for (int i = 1; i < parts.size(); i++) {
             JTextField field = new JTextField(10);
+            // Room around the field; the look-and-feel's border stays inside it.
+            field.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createEmptyBorder(0, 6, 0, 6), field.getBorder()));
             if (i - 1 < existing.size()) field.setText(existing.get(i - 1));
             int idx = i - 1;
             field.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
@@ -287,8 +329,8 @@ public final class AnswerEditors {
                 }
             });
             fields.add(field);
-            panel.add(field, "split 2, flowx");
-            panel.add(wrapText(parts.get(i)), "");
+            panel.add(field);
+            panel.add(wrapText(parts.get(i)));
         }
         panel.putClientProperty("blanks", blanks);
         return panel;
@@ -296,26 +338,20 @@ public final class AnswerEditors {
 
     private static JComponent wrapText(String s) {
         if (s == null || s.isEmpty()) return new JLabel("");
-        MarkdownPane p = new MarkdownPane();
-        p.setFont(p.getFont().deriveFont(12f));
+        MarkdownPane p = new MarkdownPane(true);
         p.setMarkdown(s);
         return p;
     }
 
     // ── matching ─────────────────────────────────────────────────────────
 
+    /** One row per prompt: the prompt on the left, its dropdown on the right. */
     private static JComponent matching(Question q, Map<String, String> existing, Consumer<Object> onResponse) {
-        // Web MatchingAnswer parity: one bordered card per prompt, label left,
-        // wide select right with a "Select an option…" placeholder.
-        JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1, gapy 2", "[grow]"));
-        panel.setOpaque(false);
+        JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1, gapy 6", "[grow]"));
         List<JComboBox<String>> combos = new ArrayList<>();
         for (QOption prompt : orEmpty(q.prompts())) {
-            JPanel row = new JPanel(new MigLayout("fillx, insets 10 12, wrap 2", "[grow][240!]"));
-            row.setBorder(BorderFactory.createLineBorder(
-                    UIManager.getColor("Component.borderColor")));
-            MarkdownPane label = new MarkdownPane();
-            label.setFont(label.getFont().deriveFont(12f));
+            JPanel row = new JPanel(new MigLayout("fillx, insets 0, wrap 2", "[grow][240!]"));
+            MarkdownPane label = new MarkdownPane(true);
             label.setMarkdown(prompt.label());
             label.setFocusable(false);
             row.add(label, "growx, aligny center");
@@ -345,7 +381,7 @@ public final class AnswerEditors {
             });
             combos.add(combo);
             row.add(combo, "aligny center, wrap");
-            panel.add(row, "growx, gapbottom 4");
+            panel.add(row, "growx");
         }
         return panel;
     }
@@ -354,7 +390,6 @@ public final class AnswerEditors {
 
     private static JPanel optionRow(AbstractButton input, JComponent label) {
         JPanel row = new JPanel();
-        row.setOpaque(false);
         GroupLayout layout = new GroupLayout(row);
         row.setLayout(layout);
         layout.setHorizontalGroup(layout.createSequentialGroup()
@@ -365,13 +400,6 @@ public final class AnswerEditors {
                 .addComponent(input)
                 .addComponent(label));
         return row;
-    }
-
-    private static JButton smallButton(String text) {
-        JButton b = new JButton(text);
-        b.setMargin(new Insets(0, 4, 0, 4));
-        b.putClientProperty("JButton.buttonType", "flat");
-        return b;
     }
 
     private static List<QOption> orEmpty(List<QOption> list) {

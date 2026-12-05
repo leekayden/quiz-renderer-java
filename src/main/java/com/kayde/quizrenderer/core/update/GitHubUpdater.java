@@ -37,7 +37,7 @@ public final class GitHubUpdater {
 
     private static final Logger LOG = LoggerFactory.getLogger(GitHubUpdater.class);
     private static final String REPOSITORY = "leekayden/quiz-renderer-java";
-    private static final String EXECUTABLE = "quiz-renderer-java.exe";
+    private static final String EXECUTABLE = "Quiz Renderer.exe";
     private static final Pattern VERSION = Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)$");
     private static final long MAX_DOWNLOAD_BYTES = 2L * 1024 * 1024 * 1024;
     private static final long MAX_EXTRACTED_BYTES = 2L * 1024 * 1024 * 1024;

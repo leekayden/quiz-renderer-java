@@ -1,16 +1,19 @@
 package com.kayde.quizrenderer.ui;
 
-import com.kayde.quizrenderer.ui.views.AttemptFrame;
+import com.kayde.quizrenderer.ui.attempt.AttemptFrame;
+import com.kayde.quizrenderer.ui.shell.Navigator;
 
 /**
- * Entry point for taking a quiz. Resolves the access-code guard, guest vs
- * signed-in flow, resume vs new attempt, then opens the AttemptFrame.
+ * Opens the attempt window. The frame itself resolves access codes, resumes an
+ * open attempt, or creates a new one.
  */
 public final class AttemptFlow {
 
-    private AttemptFlow() {}
+    private AttemptFlow() {
+    }
 
-    public static void open(MainFrame frame, AppContext ctx, String quizId, String attemptId) {
-        AttemptFrame.open(frame, ctx, quizId, attemptId);
+    public static void open(Navigator navigator, AppContext ctx, String quizId,
+                            String attemptId) {
+        AttemptFrame.open(navigator.window(), navigator, ctx, quizId, attemptId);
     }
 }

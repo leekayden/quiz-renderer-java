@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.components;
 
+import com.kayde.quizrenderer.ui.theme.Typography;
 import org.commonmark.node.Node;
 import org.commonmark.parser.Parser;
 import org.commonmark.renderer.html.HtmlRenderer;
@@ -59,8 +60,8 @@ public final class MarkdownPane extends JEditorPane {
             var sheet = kit.getStyleSheet();
             sheet.addRule("body {margin:0}");
             if (compactParagraphs) sheet.addRule("p {margin-top:0; margin-bottom:0}");
-            sheet.addRule("code {font-family:monospace}");
-            sheet.addRule("pre {font-family:monospace; margin:4px 0}");
+            sheet.addRule("code {font-family:" + cssFamily(Typography.monoFamily()) + "}");
+            sheet.addRule("pre {font-family:" + cssFamily(Typography.monoFamily()) + "; margin:4px 0}");
             sheet.addRule("blockquote {margin-left:12px; margin-right:4px}");
             sheet.addRule("a {color:" + hex(accent()) + "}");
         }
@@ -189,6 +190,11 @@ public final class MarkdownPane extends JEditorPane {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Quotes a family name: a name with a space is several CSS tokens. */
+    private static String cssFamily(String family) {
+        return family.indexOf(' ') >= 0 ? "'" + family + "'" : family;
     }
 
     private static String hex(Color c) {

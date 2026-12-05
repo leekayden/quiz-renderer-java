@@ -1,179 +1,259 @@
 package com.kayde.quizrenderer.ui.views;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.util.PromptTemplates;
-import com.kayde.quizrenderer.ui.MainFrame;
-import com.kayde.quizrenderer.ui.components.Tasks;
+import com.kayde.quizrenderer.ui.AppContext;
+import com.kayde.quizrenderer.ui.Refreshable;
+import com.kayde.quizrenderer.ui.UiMetrics;
+import com.kayde.quizrenderer.ui.components.Buttons;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
+import com.kayde.quizrenderer.ui.components.Panels;
+import com.kayde.quizrenderer.ui.shell.Navigator;
+import com.kayde.quizrenderer.ui.theme.Typography;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollBar;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTextArea;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import java.awt.Dimension;
+import java.awt.Insets;
+import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
-import java.util.List;
 
 /**
- * AI Generator (web /generate parity): describe a quiz, pick options, build
- * the full prompt (schema spec embedded), copy it or open a chat platform
- * with it pre-filled; then import the AI's JSON via New Quiz.
+ * AI generator: describe a quiz, choose options, and read the prompt the app
+ * would send — JSON schema included — as it is assembled.
+ *
+ * <p>The prompt is not something you ask for: it is the current state of the
+ * form. It is rebuilt whenever a field changes, so it is never out of date when
+ * you copy it.
  */
-public class GeneratorView extends JPanel implements MainFrame.Refreshable {
+public final class GeneratorView extends JPanel implements Refreshable {
 
-    private static final List<Preset> PRESETS = List.of(
-            new Preset("Calculus & LaTeX",
-                    "A 5-question high school/college calculus quiz on derivatives and integration. "
-                            + "Include inline and display LaTeX equations ($...$ and $$...$$). "
-                            + "Mix single choice, multiple choice, and fill-in-the-blank questions."),
-            new Preset("Python Programming",
-                    "A 6-question quiz on Python fundamentals including lists, dictionaries, "
-                            + "list comprehensions, and functions. Include code snippets in markdown backticks. "
-                            + "Include single choice, ordering, and matching questions."),
-            new Preset("Cellular Biology",
-                    "A 5-question AP Biology quiz on photosynthesis, cellular respiration, and ATP synthesis. "
-                            + "Use single choice, matching (organelles to functions), and true-false questions."),
-            new Preset("World History",
-                    "A 5-question world history quiz covering the Renaissance and the Scientific Revolution. "
-                            + "Include single choice, ordering (chronological order of events), "
-                            + "and fill-in-the-blank questions."),
-            new Preset("Spanish Vocabulary",
-                    "A 6-question introductory Spanish quiz covering common food, family, and travel vocabulary. "
-                            + "Include single choice, matching (Spanish to English), and fill-in-the-blank."));
+    /** Keystrokes arrive faster than a full rebuild is worth; let them settle. */
+    private static final int REBUILD_DELAY_MS = 180;
 
-    private record Preset(String label, String prompt) {}
+    private final Navigator navigator;
+    private final AppContext ctx;
 
-    private final JTextArea promptArea = new JTextArea(5, 40);
-    private final JSpinner countSpinner = new JSpinner(new SpinnerNumberModel(5, 1, 50, 1));
-    private final JComboBox<String> difficultyCombo = new JComboBox<>(
-            new String[]{"beginner", "intermediate", "advanced", "mixed"});
-    private final JCheckBox latexBox = new JCheckBox("Include LaTeX math", true);
-    private final JCheckBox coverNotesBox = new JCheckBox("Include cover notes spec", true);
-    private final JTextArea coverExtra = new JTextArea(2, 40);
-    private final JComboBox<String> typesCombo = new JComboBox<>(new String[]{
-            "single", "multiple", "true-false", "short-answer", "ordering", "fill-blank", "matching"});
-    private final DefaultListModel<String> chosenTypes = new DefaultListModel<>();
-    private final JTextArea outputArea = new JTextArea(12, 50);
+    private final JTextArea request = textArea(4);
+    private final JCheckBox coverNotes = new JCheckBox("Include cover notes", false);
+    private final JLabel extraLabel = new JLabel("Cover notes instructions");
+    private final JTextArea coverExtra = textArea(2);
+    private final JTextArea output = outputArea();
+    private final JScrollPane promptScroll = inputScroll(output);
+    private final Timer rebuildTimer = new Timer(REBUILD_DELAY_MS, e -> rebuild());
 
-    public GeneratorView(MainFrame frame, com.kayde.quizrenderer.ui.AppContext ctx) {
-        setLayout(new MigLayout("fill, insets 20, wrap 1", "[grow]"));
-        add(Tasks.heading("AI Generator", 18f));
-        add(Tasks.muted("Build a prompt for ChatGPT, Gemini, or Claude with the quiz JSON schema "
-                + "attached, then import the result as a quiz."), "wrap 10");
+    public GeneratorView(Navigator navigator, AppContext ctx) {
+        super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
+        this.navigator = navigator;
+        this.ctx = ctx;
+        rebuildTimer.setRepeats(false);
 
-        // ── input ─────────────────────────────────────────────────────
-        JPanel input = new JPanel(new MigLayout("fillx, wrap 2, insets 12",
-                "[][grow]"));
-        input.setBorder(BorderFactory.createTitledBorder("Quiz requirements"));
-        JPanel presets = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        presets.setOpaque(false);
-        for (Preset p : PRESETS) {
-            JButton b = new JButton(p.label());
-            b.putClientProperty("JButton.buttonType", "flat");
-            b.addActionListener(e -> promptArea.setText(p.prompt()));
-            presets.add(b);
-        }
-        input.add(presets, "span 2, wrap");
-        input.add(new JLabel("Describe the quiz:"));
-        promptArea.setLineWrap(true);
-        promptArea.setWrapStyleWord(true);
-        input.add(new JScrollPane(promptArea), "growx, wrap");
-        input.add(new JLabel("Question count:"));
-        input.add(countSpinner, "wrap");
-        input.add(new JLabel("Difficulty:"));
-        input.add(difficultyCombo, "wrap");
-        input.add(new JLabel("Question types:"));
-        JPanel types = new JPanel(new MigLayout("insets 0", "[][grow][]"));
-        types.setOpaque(false);
-        types.add(typesCombo);
-        JButton addType = new JButton("Add");
-        addType.addActionListener(e -> {
-            String t = (String) typesCombo.getSelectedItem();
-            if (!chosenTypes.contains(t)) chosenTypes.addElement(t);
-        });
-        types.add(addType);
-        JList<String> chosenList = new JList<>(chosenTypes);
-        chosenList.setToolTipText("Question types included in the prompt");
-        JScrollPane chosenScroll = new JScrollPane(chosenList);
-        chosenScroll.setPreferredSize(new Dimension(200, 52));
-        types.add(chosenScroll);
-        input.add(types, "wrap");
-        input.add(latexBox, "span 2, wrap");
-        input.add(coverNotesBox, "span 2, wrap");
-        input.add(new JLabel("Cover notes instructions:"));
-        coverExtra.setLineWrap(true);
-        coverExtra.setWrapStyleWord(true);
-        input.add(new JScrollPane(coverExtra), "growx, wrap");
-        JButton build = new JButton("Build prompt");
-        build.addActionListener(e -> build());
-        input.add(build, "span 2, alignx right");
-        add(input, "growx");
+        add(Panels.header(I18n.tr("generator.title"),
+                I18n.tr("generator.description"), null), "growx");
 
-        // ── output ────────────────────────────────────────────────────
-        JPanel output = new JPanel(new MigLayout("fillx, wrap 1, insets 12", "[grow]"));
-        output.setBorder(BorderFactory.createTitledBorder("Prompt"));
-        outputArea.setLineWrap(true);
-        outputArea.setWrapStyleWord(true);
-        outputArea.setEditable(false);
-        outputArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-        output.add(new JScrollPane(outputArea), "growx, pushy 200");
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                Panels.pageScroll(requirements()), promptOutput());
+        split.setBorder(javax.swing.BorderFactory.createEmptyBorder());
+        split.setResizeWeight(0.35);
+        split.setContinuousLayout(true);
+        add(split, "grow, pushy, gaptop " + UiMetrics.SECTION_GAP);
 
-        JPanel actions = new JPanel(new MigLayout("insets 0", "push[]8[]8[]8[]push"));
-        JButton copy = new JButton("Copy prompt");
-        copy.addActionListener(e -> copy());
-        JButton chatgpt = new JButton("Open in ChatGPT");
-        chatgpt.addActionListener(e -> open(currentUrls == null ? null : currentUrls.chatgpt()));
-        JButton gemini = new JButton("Open in Gemini");
-        gemini.addActionListener(e -> open(currentUrls == null ? null : currentUrls.gemini()));
-        JButton claude = new JButton("Open in Claude");
-        claude.addActionListener(e -> open(currentUrls == null ? null : currentUrls.claude()));
-        actions.add(copy);
-        actions.add(chatgpt);
-        actions.add(gemini);
-        actions.add(claude);
-        output.add(actions, "growx");
-        add(output, "growx, pushy");
+        updateCoverExtraState();
+        watchForm();
+        rebuild();
     }
 
-    private PromptTemplates.PlatformUrls currentUrls;
+    private JPanel requirements() {
+        JPanel card = new JPanel(new MigLayout("fillx, insets 14, wrap 2", "[160!][grow]"));
+        card.setBorder(javax.swing.BorderFactory.createTitledBorder("Quiz requirements"));
 
-    private void build() {
-        StringBuilder req = new StringBuilder(promptArea.getText().trim());
-        if (!req.isEmpty()) req.append('\n');
-        req.append("- Number of questions: ").append(countSpinner.getValue()).append('\n');
-        req.append("- Difficulty: ").append(difficultyCombo.getSelectedItem()).append('\n');
-        if (latexBox.isSelected()) req.append("- Use LaTeX for mathematical notation.\n");
-        if (!chosenTypes.isEmpty()) {
-            StringBuilder types = new StringBuilder();
-            for (int i = 0; i < chosenTypes.size(); i++) {
-                if (i > 0) types.append(", ");
-                types.append(chosenTypes.get(i));
+        JLabel requestLabel = new JLabel("Describe the quiz");
+        requestLabel.setLabelFor(request);
+        card.add(requestLabel, "top");
+        JScrollPane requestScroll = inputScroll(request);
+        requestScroll.setPreferredSize(new Dimension(0, 88));
+        requestScroll.setMinimumSize(new Dimension(0, 72));
+        card.add(requestScroll, "growx");
+        card.add(Labels.small("Topic, level and anything the questions must cover."),
+                "skip 1, growx, wrap");
+
+        card.add(coverNotes, "skip 1, wrap");
+
+        extraLabel.setLabelFor(coverExtra);
+        card.add(extraLabel, "top");
+        JScrollPane extraScroll = inputScroll(coverExtra);
+        extraScroll.setPreferredSize(new Dimension(0, 62));
+        extraScroll.setMinimumSize(new Dimension(0, 52));
+        card.add(extraScroll, "growx, wrap");
+        return card;
+    }
+
+    private JPanel promptOutput() {
+        JPanel panel = new JPanel(new MigLayout("fill, insets 14, wrap 1", "[grow]"));
+        panel.setBorder(javax.swing.BorderFactory.createTitledBorder("Prompt"));
+
+        panel.add(Labels.small("Written from the form above, including the JSON schema; "
+                + "it changes as you type."), "growx");
+
+        output.setToolTipText("The full prompt, including the quiz JSON schema");
+        promptScroll.setMinimumSize(new Dimension(0, 140));
+        panel.add(promptScroll, "grow, pushy, gaptop 6");
+
+        JButton copyButton = Buttons.secondary(I18n.tr("generator.copyPrompt"), this::copy);
+        JButton chatgpt = Buttons.flat("Open in ChatGPT",
+                () -> openPlatform(PromptTemplates.PlatformUrls::chatgpt));
+        JButton gemini = Buttons.flat("Open in Gemini",
+                () -> openPlatform(PromptTemplates.PlatformUrls::gemini));
+        JButton claude = Buttons.flat("Open in Claude",
+                () -> openPlatform(PromptTemplates.PlatformUrls::claude));
+        JPanel actions = ctx.isLoggedIn()
+                ? Panels.actions(copyButton, chatgpt, gemini, claude,
+                Buttons.primary("New quiz…",
+                        () -> QuizEditorDialog.openNew(navigator.window(), ctx, id -> { })))
+                : Panels.actions(copyButton, chatgpt, gemini, claude);
+        panel.add(actions, "growx, gaptop 6");
+        return panel;
+    }
+
+    private static JTextArea textArea(int rows) {
+        JTextArea area = new JTextArea(rows, 40);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setMargin(new Insets(6, 8, 6, 8));
+        return area;
+    }
+
+    private static JTextArea outputArea() {
+        JTextArea area = new JTextArea(10, 48);
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setFont(Typography.mono(12f));
+        area.setMargin(new Insets(8, 10, 8, 10));
+        return area;
+    }
+
+    private static JScrollPane inputScroll(JComponent view) {
+        JScrollPane scroll = new JScrollPane(view);
+        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        return scroll;
+    }
+
+    /**
+     * Every control that contributes to the prompt asks for a rebuild. The
+     * short delay exists because a text area fires one event per keystroke and
+     * the assembled prompt runs to several thousand characters.
+     */
+    private void watchForm() {
+        request.getDocument().addDocumentListener(rebuildOnEdit());
+        coverExtra.getDocument().addDocumentListener(rebuildOnEdit());
+        coverNotes.addActionListener(e -> {
+            updateCoverExtraState();
+            scheduleRebuild();
+        });
+    }
+
+    private void updateCoverExtraState() {
+        boolean enabled = coverNotes.isSelected();
+        extraLabel.setEnabled(enabled);
+        coverExtra.setEnabled(enabled);
+    }
+
+    private DocumentListener rebuildOnEdit() {
+        return new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                scheduleRebuild();
             }
-            req.append("- Question types to include: ").append(types).append('\n');
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                scheduleRebuild();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                scheduleRebuild();
+            }
+        };
+    }
+
+    private void scheduleRebuild() {
+        rebuildTimer.restart();
+    }
+
+    /** Builds the prompt now, keeping the reader's place in the text. */
+    private void rebuild() {
+        rebuildTimer.stop();
+
+        String requirements = requirementsText(request.getText());
+
+        String full = PromptTemplates.buildAIPrompt(requirements,
+                coverNotes.isSelected(), coverExtra.getText());
+        if (full.equals(output.getText())) {
+            return;
         }
-        String full = PromptTemplates.buildAIPrompt(req.toString(),
-                coverNotesBox.isSelected(), coverExtra.getText());
-        outputArea.setText(full);
-        outputArea.setCaretPosition(0);
-        currentUrls = PromptTemplates.platformUrls(full);
+        JScrollBar bar = promptScroll.getVerticalScrollBar();
+        int previous = bar.getValue();
+        output.setText(full);
+        output.setCaretPosition(0);
+        // setText resets the viewport; put the reader back where they were.
+        SwingUtilities.invokeLater(() -> bar.setValue(Math.min(previous, bar.getMaximum())));
+    }
+
+    /**
+     * The requirement lines that sit above the JSON schema. Kept apart from the
+     * widgets so the wording can be checked without a window.
+     */
+    static String requirementsText(String request) {
+        return request == null ? "" : request.trim();
     }
 
     private void copy() {
-        if (outputArea.getText().isBlank()) build();
+        flushRebuild();
         Toolkit.getDefaultToolkit().getSystemClipboard()
-                .setContents(new StringSelection(outputArea.getText()), null);
-        JOptionPane.showMessageDialog(this, "Prompt copied — paste it into your AI chat, "
-                        + "then import the resulting JSON via Quizzes → New Quiz.",
-                "Copied", JOptionPane.INFORMATION_MESSAGE);
+                .setContents(new StringSelection(output.getText()), null);
+        navigator.status(I18n.tr("status.copied"));
     }
 
-    private void open(String url) {
-        if (url == null) return;
+    private void openPlatform(java.util.function.Function<PromptTemplates.PlatformUrls, String> pick) {
+        flushRebuild();
+        String url = pick.apply(PromptTemplates.platformUrls(output.getText()));
+        if (url == null) {
+            return;
+        }
         try {
-            Desktop.getDesktop().browse(new java.net.URI(url));
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "Could not open browser: " + e.getMessage());
+            java.awt.Desktop.getDesktop().browse(new java.net.URI(url));
+        } catch (Exception error) {
+            Dialogs.error(navigator.window(), "Open browser",
+                    "Could not open the browser: " + Dialogs.describe(error));
+        }
+    }
+
+    /** A pending edit must land before the prompt is copied or sent out. */
+    private void flushRebuild() {
+        if (rebuildTimer.isRunning()) {
+            rebuild();
         }
     }
 
     @Override
     public void refresh() {
-        // stateless view — nothing to reload
+        rebuild();
     }
 }

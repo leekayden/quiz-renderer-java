@@ -21,6 +21,14 @@ public final class AppConfig {
 
     public static final String THEME_LIGHT = "light";
     public static final String THEME_DARK = "dark";
+    public static final String THEME_WINDOWS = "windows";
+
+    public static final String LANG_ENGLISH = "en";
+    public static final String LANG_CHINESE_SIMPLIFIED = "zh-CN";
+    public static final String LANG_RUSSIAN = "ru";
+    public static final String LANG_JAPANESE = "ja";
+
+    public static final String STARTUP_DEFAULT = "DEFAULT";
 
     private final Properties props;
     private final boolean freshInstall;
@@ -89,13 +97,54 @@ public final class AppConfig {
         return props.getProperty("externalApps", "{}");
     }
 
-    /** "light" or "dark"; anything else is treated as light. */
+    /** "light", "dark", or "windows"; anything else is treated as light. */
     public String theme() {
-        return THEME_DARK.equals(get("theme", THEME_LIGHT)) ? THEME_DARK : THEME_LIGHT;
+        String value = get("theme", THEME_LIGHT);
+        if (THEME_DARK.equalsIgnoreCase(value)) {
+            return THEME_DARK;
+        }
+        if (THEME_WINDOWS.equalsIgnoreCase(value)) {
+            return THEME_WINDOWS;
+        }
+        return THEME_LIGHT;
+    }
+
+    public String language() {
+        String value = get("language", LANG_ENGLISH);
+        if (LANG_CHINESE_SIMPLIFIED.equalsIgnoreCase(value) || "zh".equalsIgnoreCase(value)) {
+            return LANG_CHINESE_SIMPLIFIED;
+        }
+        if (LANG_RUSSIAN.equalsIgnoreCase(value)) {
+            return LANG_RUSSIAN;
+        }
+        if (LANG_JAPANESE.equalsIgnoreCase(value)) {
+            return LANG_JAPANESE;
+        }
+        return LANG_ENGLISH;
+    }
+
+    public void setLanguage(String language) {
+        props.setProperty("language", language == null ? LANG_ENGLISH : language);
+        persist();
+    }
+
+    public String startupView() {
+        return get("startup.view", STARTUP_DEFAULT);
+    }
+
+    public void setStartupView(String viewName) {
+        props.setProperty("startup.view", viewName == null || viewName.isBlank()
+                ? STARTUP_DEFAULT : viewName.trim());
+        persist();
     }
 
     public boolean checkUpdatesOnStart() {
         return Boolean.parseBoolean(get("updates.checkOnStart", "true"));
+    }
+
+    public void setCheckUpdatesOnStart(boolean check) {
+        props.setProperty("updates.checkOnStart", Boolean.toString(check));
+        persist();
     }
 
     public void setTheme(String theme) {

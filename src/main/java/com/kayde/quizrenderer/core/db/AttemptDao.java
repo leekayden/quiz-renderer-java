@@ -89,7 +89,7 @@ public final class AttemptDao {
              PreparedStatement st = c.prepareStatement("""
                      SELECT * FROM QuizAttempt
                      WHERE userId = ? AND quizId = ? AND status = 'IN_PROGRESS'
-                     ORDER BY startedAt DESC LIMIT 1""")) {
+                     ORDER BY COALESCE(updatedAt, startedAt) DESC, startedAt DESC LIMIT 1""")) {
             st.setString(1, userId);
             st.setString(2, quizId);
             try (ResultSet rs = st.executeQuery()) {

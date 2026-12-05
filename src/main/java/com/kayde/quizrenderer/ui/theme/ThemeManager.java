@@ -1,96 +1,171 @@
 package com.kayde.quizrenderer.ui.theme;
 
-import com.formdev.flatlaf.FlatDarkLaf;
+import com.formdev.flatlaf.FlatLaf;
 import com.kayde.quizrenderer.core.config.AppConfig;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.JDialog;
+import javax.swing.JFrame;
+import javax.swing.UIManager;
+import java.awt.Color;
 
-/** Uses the operating-system look-and-feel by default; FlatLaf remains optional for dark mode. */
+/**
+ * Installs and switches the application look-and-feel.
+ *
+ * <p>Supports FlatLaf Light, FlatLaf Dark, and the native OS (Windows)
+ * look-and-feel. Semantic colours and a few global defaults are registered
+ * here once; everything else asks {@link Palette} and {@link Typography}.
+ */
 public final class ThemeManager {
 
-    private static boolean dark = false;
+    public enum Theme {
+        LIGHT(AppConfig.THEME_LIGHT, "Light"),
+        DARK(AppConfig.THEME_DARK, "Dark"),
+        WINDOWS(AppConfig.THEME_WINDOWS, "Native Windows");
 
-    private ThemeManager() {}
+        private final String configKey;
+        private final String label;
 
-    public static void applyFromConfig(AppConfig config) {
-        dark = AppConfig.THEME_DARK.equals(config.theme());
+        Theme(String configKey, String label) {
+            this.configKey = configKey;
+            this.label = label;
+        }
+
+        public String configKey() {
+            return configKey;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        public static Theme fromConfig(String value) {
+            if (AppConfig.THEME_DARK.equalsIgnoreCase(value)) {
+                return DARK;
+            }
+            if (AppConfig.THEME_WINDOWS.equalsIgnoreCase(value)) {
+                return WINDOWS;
+            }
+            return LIGHT;
+        }
+    }
+
+    private static Theme currentTheme = Theme.LIGHT;
+
+    private ThemeManager() {
+    }
+
+    /** Applies the theme saved in the configuration. */
+    public static void install(AppConfig config) {
+        currentTheme = Theme.fromConfig(config.theme());
         apply();
+    }
+
+    public static Theme currentTheme() {
+        return currentTheme;
     }
 
     public static boolean isDark() {
-        return dark;
+        return currentTheme == Theme.DARK;
     }
 
+    public static boolean usesCustomWindowDecorations() {
+        return currentTheme != Theme.WINDOWS;
+    }
+
+    public static String name() {
+        return currentTheme.label();
+    }
+
+    /**
+     * Switches between light and dark FlatLaf themes, persists the choice, and
+     * repaints open windows.
+     */
     public static void setDark(boolean value, AppConfig config) {
-        dark = value;
-        config.setTheme(value ? AppConfig.THEME_DARK : AppConfig.THEME_LIGHT);
-        config.persist();
-        apply();
+        setTheme(value ? Theme.DARK : Theme.LIGHT, config);
+    }
+
+    public static void setTheme(Theme theme, AppConfig config) {
+        if (theme == null || currentTheme == theme) {
+            return;
+        }
+        applyTheme(theme);
+        if (config != null) {
+            config.setTheme(theme.configKey());
+        }
+    }
+
+    /**
+     * Applies a theme without reading or writing configuration, and leaves the
+     * previous theme in place when the new one cannot be installed.
+     */
+    public static void applyTheme(boolean darkTheme) {
+        applyTheme(darkTheme ? Theme.DARK : Theme.LIGHT);
+    }
+
+    public static void applyTheme(Theme theme) {
+        if (theme == null) {
+            theme = Theme.LIGHT;
+        }
+        if (currentTheme == theme) {
+            apply();
+            return;
+        }
+        Theme previous = currentTheme;
+        currentTheme = theme;
+        try {
+            apply();
+        } catch (RuntimeException failure) {
+            currentTheme = previous;
+            apply();
+            throw failure;
+        }
     }
 
     private static void apply() {
-        try {
-            if (dark) {
-                FlatDarkLaf.setup();
-            } else {
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        boolean customDecorations = currentTheme != Theme.WINDOWS;
+        JFrame.setDefaultLookAndFeelDecorated(customDecorations);
+        JDialog.setDefaultLookAndFeelDecorated(customDecorations);
+
+        switch (currentTheme) {
+            case DARK -> {
+                if (!QuizDarkLaf.setup()) {
+                    throw new IllegalStateException("Could not install the FlatLaf Dark look-and-feel");
+                }
             }
-        } catch (ClassNotFoundException | InstantiationException | IllegalAccessException
-                 | UnsupportedLookAndFeelException e) {
-            throw new IllegalStateException("Could not initialize the application look and feel", e);
-        }
-
-        Color border = UIManager.getColor("Separator.foreground");
-        if (border == null) border = UIManager.getColor("controlShadow");
-        if (border == null) border = UIManager.getColor("Panel.background");
-        if (border != null) UIManager.put("Component.borderColor", border);
-        UIManager.put("QuizRenderer.success",
-                dark ? new Color(0x4ADE80) : new Color(0x16803C));
-        UIManager.put("QuizRenderer.danger",
-                dark ? new Color(0xF87171) : new Color(0xB42318));
-        UIManager.put("QuizRenderer.warning",
-                dark ? new Color(0xFBBF24) : new Color(0xB54708));
-
-        for (Window w : Window.getWindows()) {
-            SwingUtilities.updateComponentTreeUI(w);
-            if (w instanceof JDialog || w instanceof JFrame) {
-                w.revalidate();
-                w.repaint();
+            case LIGHT -> {
+                if (!QuizLightLaf.setup()) {
+                    throw new IllegalStateException("Could not install the FlatLaf Light look-and-feel");
+                }
+            }
+            case WINDOWS -> {
+                try {
+                    UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+                } catch (Exception e) {
+                    throw new IllegalStateException("Could not install the native look-and-feel", e);
+                }
             }
         }
+        installDefaults();
+        FlatLaf.updateUI();
     }
 
-    /** Semantic colors for custom painting, derived from the current theme. */
-    public static Color accent() {
-        Color c = UIManager.getColor("Component.accentColor");
-        if (c == null) c = UIManager.getColor("textHighlight");
-        return c != null ? c : new Color(0x3B6CEC);
+    private static void installDefaults() {
+        boolean dark = currentTheme == Theme.DARK;
+        UIManager.put(Palette.SUCCESS_KEY, dark ? new Color(0x4ADE80) : new Color(0x16803C));
+        UIManager.put(Palette.DANGER_KEY, dark ? new Color(0xF87171) : new Color(0xB42318));
+        UIManager.put(Palette.WARNING_KEY, dark ? new Color(0xFBBF24) : new Color(0xB54708));
+
+        UIManager.put("Table.rowHeight", rowHeight());
+        UIManager.put("Table.showHorizontalLines", false);
+        UIManager.put("Table.showVerticalLines", false);
+        UIManager.put("Table.intercellSpacing", new java.awt.Dimension(0, 1));
+        UIManager.put("Table.selectionInactiveBackground",
+                UIManager.getColor("Table.selectionBackground"));
+
+        UIManager.put("ScrollPane.smoothScrolling", true);
     }
 
-    public static Color success() {
-        Color c = UIManager.getColor("QuizRenderer.success");
-        return c != null ? c : new Color(0x16A34A);
-    }
-
-    public static Color danger() {
-        Color c = UIManager.getColor("QuizRenderer.danger");
-        return c != null ? c : new Color(0xDC2626);
-    }
-
-    public static Color warning() {
-        Color c = UIManager.getColor("QuizRenderer.warning");
-        return c != null ? c : new Color(0xD97706);
-    }
-
-    public static Color mutedFg() {
-        Color c = UIManager.getColor("Label.disabledForeground");
-        if (c == null) c = UIManager.getColor("Label.disabledText");
-        return c != null ? c : Color.GRAY;
-    }
-
-    /** Monospaced font for timers/scores. */
-    public static Font mono(Font base, float size) {
-        return new Font(Font.MONOSPACED, base.getStyle(), Math.round(size));
+    private static int rowHeight() {
+        return Math.round(Typography.base().getSize2D() + 16f);
     }
 }

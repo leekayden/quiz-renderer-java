@@ -3,103 +3,334 @@ package com.kayde.quizrenderer.ui.views.admin;
 import com.kayde.quizrenderer.core.db.AdminDaos;
 import com.kayde.quizrenderer.core.db.LookupDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.AppContext;
-import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.ui.Refreshable;
+import com.kayde.quizrenderer.ui.UiMetrics;
+import com.kayde.quizrenderer.ui.components.Buttons;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
+import com.kayde.quizrenderer.ui.components.Panels;
 import com.kayde.quizrenderer.ui.components.Tasks;
+import com.kayde.quizrenderer.ui.shell.Navigator;
+import com.kayde.quizrenderer.ui.theme.Palette;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.JTextField;
+import javax.swing.JTree;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeSelectionModel;
-import java.awt.*;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Admin: group tree CRUD + membership management (web /admin/groups parity).
- * Left: the hierarchy with add/edit/delete; right: selected group's quizzes
- * with an add-quiz picker and per-quiz remove.
- */
-public class GroupsAdminView extends JPanel implements MainFrame.Refreshable {
+/** Admin: group hierarchy CRUD and quiz membership. */
+public final class GroupsAdminView extends JPanel implements Refreshable {
 
+    private final Navigator navigator;
     private final AdminDaos admin = new AdminDaos();
-    private final LookupDao lookup = new LookupDao();
-    private final QuizDao quizDao = new QuizDao();
+    private final LookupDao lookups = new LookupDao();
+    private final QuizDao quizzes = new QuizDao();
+
     private final JTree tree = new JTree(new DefaultMutableTreeNode("Groups"));
-    private final JPanel membersPanel = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
-    private final JLabel membersTitle = Tasks.muted("Select a group");
+    private final JPanel members = Panels.column();
+    private final JLabel membersTitle = Labels.heading("Select a group");
+    private final JLabel summary = Labels.description(" ");
+    private final JButton edit = new JButton("Edit");
+    private final JButton delete = new JButton("Delete");
 
-    public GroupsAdminView(MainFrame frame, AppContext ctx) {
-        setLayout(new MigLayout("fill, insets 20", "[280!][grow]", "[][][grow]"));
+    public GroupsAdminView(Navigator navigator, AppContext ctx) {
+        super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
+        this.navigator = navigator;
 
-        JPanel header = new JPanel(new MigLayout("insets 0", "[grow][]"));
-        header.add(Tasks.heading("Groups", 18f));
-        JButton add = new JButton("New Group");
-        add.addActionListener(e -> groupDialog(null));
-        header.add(add);
-        add(header, "span 2, wrap");
-        add(Tasks.muted("Organise quizzes into groups and subgroups."), "span 2, wrap 10");
+        JButton add = Buttons.primary("New group", () -> groupDialog(null));
+        add(Panels.header(I18n.tr("admin.groups.title"),
+                I18n.tr("admin.groups.description"), Panels.actions(add)), "growx");
 
-        tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
-        tree.setRootVisible(false);
-        JButton edit = new JButton("Edit");
-        JButton delete = new JButton("Delete");
+        configureTree();
         edit.setEnabled(false);
         delete.setEnabled(false);
         edit.addActionListener(e -> {
-            var node = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
-            if (node != null && node.getUserObject() instanceof NodeData n) groupDialog(n.row());
-        });
-        delete.addActionListener(e -> {
-            var node = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
-            if (node == null || !(node.getUserObject() instanceof NodeData n)) return;
-            int ok = JOptionPane.showConfirmDialog(this,
-                    "Delete group \"" + n.row().name() + "\"? Assignments to it are removed too.",
-                    "Delete", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-            if (ok != JOptionPane.OK_OPTION) return;
-            Tasks.run("Delete group", () -> {
-                admin.deleteGroup(n.row().id());
-                return true;
-            }, success -> refresh(),
-                    err -> JOptionPane.showMessageDialog(this, err.getMessage()));
-        });
-        JPanel treeButtons = new JPanel(new MigLayout("insets 0", "[]8[]"));
-        treeButtons.add(edit);
-        treeButtons.add(delete);
-        JPanel treeSide = new JPanel(new MigLayout("fill, wrap 1, insets 0", "[grow][]"));
-        JScrollPane treeScroll = new JScrollPane(tree);
-        treeScroll.setPreferredSize(new Dimension(0, 0));
-        treeSide.add(treeScroll, "grow, pushy");
-        treeSide.add(treeButtons);
-        tree.addTreeSelectionListener(e -> {
-            boolean selected = tree.getLastSelectedPathComponent() instanceof DefaultMutableTreeNode n
-                    && n.getUserObject() instanceof NodeData;
-            edit.setEnabled(selected);
-            delete.setEnabled(selected);
-            if (selected) {
-                loadMembers();
-            } else {
-                membersTitle.setText("Select a group");
-                membersPanel.removeAll();
-                membersPanel.revalidate();
-                membersPanel.repaint();
+            NodeData selected = selectedNode();
+            if (selected != null) {
+                groupDialog(selected.row());
             }
         });
-        add(treeSide, "growy");
+        delete.addActionListener(e -> deleteSelected());
 
-        add(membersTitle, "growx, wrap 6");
-        JScrollPane scroll = new JScrollPane(membersPanel);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setPreferredSize(new Dimension(0, 0));
-        add(scroll, "grow, pushy");
+        JPanel treeSide = new JPanel(new MigLayout("fill, wrap 1, insets 0", "[grow][]"));
+        treeSide.add(Panels.bordered(Panels.scroll(tree)), "grow, pushy");
+        treeSide.add(Panels.actions(edit, delete), "growx, gaptop 6");
+
+        JPanel membersSide = new JPanel(new MigLayout("fill, wrap 1, insets 0", "[grow]"));
+        membersSide.add(membersTitle, "growx");
+        membersSide.add(Panels.scroll(members), "grow, pushy");
+
+        JPanel split = new JPanel(new MigLayout("fill, insets 0",
+                "[300!]" + UiMetrics.SECTION_GAP + "[grow]", "[grow]"));
+        split.add(treeSide, "grow");
+        split.add(membersSide, "grow");
+        add(summary, "growx, gaptop " + UiMetrics.CONTROL_GAP);
+        add(split, "grow, pushy, gaptop " + UiMetrics.CONTROL_GAP);
+    }
+
+    private void configureTree() {
+        tree.setRootVisible(false);
+        tree.setShowsRootHandles(true);
+        tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+        tree.getAccessibleContext().setAccessibleName("Group hierarchy");
+        tree.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                        "clearSelection");
+        tree.getActionMap().put("clearSelection", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                tree.clearSelection();
+            }
+        });
+        tree.addTreeSelectionListener(e -> {
+            NodeData node = selectedNode();
+            edit.setEnabled(node != null);
+            delete.setEnabled(node != null);
+            if (node != null) {
+                loadMembers(node.row());
+            } else {
+                Panels.clear(members);
+                membersTitle.setText("Select a group");
+            }
+        });
+    }
+
+    @Override
+    public void refresh() {
+        summary.setText("Loading groups…");
+        Tasks.run("Groups", lookups::groupTree, nodes -> {
+            DefaultMutableTreeNode root = new DefaultMutableTreeNode("Groups");
+            Deque<DefaultMutableTreeNode> stack = new ArrayDeque<>();
+            stack.push(root);
+            for (LookupDao.GroupTreeNode node : nodes) {
+                DefaultMutableTreeNode swingNode =
+                        new DefaultMutableTreeNode(new NodeData(node.group(), node.depth()));
+                while (stack.size() > node.depth() + 1) {
+                    stack.pop();
+                }
+                stack.peek().add(swingNode);
+                stack.push(swingNode);
+            }
+            ((DefaultTreeModel) tree.getModel()).setRoot(root);
+            for (int i = 0; i < tree.getRowCount(); i++) {
+                tree.expandRow(i);
+            }
+            summary.setText(Labels.plural(nodes.size(), "group", "groups"));
+        }, error -> {
+            summary.setText("Could not load groups.");
+            Dialogs.error(navigator.window(), "Groups", error);
+        });
+    }
+
+    private NodeData selectedNode() {
+        Object selected = tree.getLastSelectedPathComponent();
+        if (selected instanceof DefaultMutableTreeNode node
+                && node.getUserObject() instanceof NodeData data) {
+            return data;
+        }
+        return null;
+    }
+
+    private void groupDialog(LookupDao.GroupRow existing) {
+        JTextField name = new JTextField(existing == null ? "" : existing.name(), 22);
+        JTextField description = new JTextField(existing == null ? ""
+                : existing.description() == null ? "" : existing.description(), 26);
+        JComboBox<ParentOption> parent = new JComboBox<>();
+        parent.addItem(new ParentOption("(top-level group)", null));
+
+        List<LookupDao.GroupTreeNode> nodes;
+        try {
+            nodes = lookups.groupTree();
+        } catch (Exception error) {
+            Dialogs.error(navigator.window(), "Groups", error);
+            return;
+        }
+        Set<String> excluded = new HashSet<>();
+        if (existing != null) {
+            excluded.add(existing.id());
+            for (LookupDao.GroupTreeNode node : nodes) {
+                if (excluded.contains(node.group().parentId())) {
+                    excluded.add(node.group().id());
+                }
+            }
+        }
+        for (LookupDao.GroupTreeNode node : nodes) {
+            if (!excluded.contains(node.group().id())) {
+                parent.addItem(new ParentOption("    ".repeat(node.depth())
+                        + node.group().name(), node.group().id()));
+            }
+        }
+        if (existing != null && existing.parentId() != null) {
+            for (int i = 0; i < parent.getItemCount(); i++) {
+                if (existing.parentId().equals(parent.getItemAt(i).id())) {
+                    parent.setSelectedIndex(i);
+                    break;
+                }
+            }
+        }
+        JSpinner sortOrder = new JSpinner(new SpinnerNumberModel(
+                existing == null ? 0 : existing.sortOrder(), 0, 999, 1));
+
+        JPanel form = new JPanel(new MigLayout("insets 10, wrap 2", "[][grow]"));
+        addRow(form, "Name", name);
+        addRow(form, "Description", description);
+        addRow(form, "Parent", parent);
+        addRow(form, "Sort order", sortOrder);
+
+        JOptionPane pane = new JOptionPane(form, JOptionPane.PLAIN_MESSAGE,
+                JOptionPane.OK_CANCEL_OPTION);
+        pane.createDialog(navigator.window(),
+                existing == null ? "New group" : "Edit group").setVisible(true);
+        if (!(pane.getValue() instanceof Integer choice) || choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+        if (name.getText().isBlank()) {
+            Dialogs.error(navigator.window(), "Save group", "A group name is required.");
+            return;
+        }
+        ParentOption parentValue = (ParentOption) parent.getSelectedItem();
+        String parentId = parentValue == null ? null : parentValue.id();
+        int order = (Integer) sortOrder.getValue();
+        String cleanName = name.getText().trim();
+        String cleanDescription = description.getText().trim();
+        Tasks.run("Save group", () -> {
+            if (existing == null) {
+                admin.createGroup(cleanName, cleanDescription, parentId, order);
+            } else {
+                admin.updateGroup(existing.id(), cleanName, cleanDescription, parentId, order);
+            }
+            return true;
+        }, done -> refresh(), error -> Dialogs.error(navigator.window(), "Save group", error));
+    }
+
+    private void deleteSelected() {
+        NodeData node = selectedNode();
+        if (node == null) {
+            return;
+        }
+        boolean confirmed = Dialogs.confirmDestructive(navigator.window(), "Delete group",
+                "Delete \"" + node.row().name() + "\"?\n"
+                        + "Assignments to this group are removed too.", "Delete");
+        if (!confirmed) {
+            return;
+        }
+        Tasks.run("Delete group", () -> {
+            admin.deleteGroup(node.row().id());
+            return true;
+        }, done -> {
+            Panels.clear(members);
+            membersTitle.setText("Select a group");
+            refresh();
+        }, error -> Dialogs.error(navigator.window(), "Delete group", error));
+    }
+
+    private void loadMembers(LookupDao.GroupRow group) {
+        membersTitle.setText(group.name() + " — quizzes in this group");
+        Panels.clear(members);
+        members.add(Labels.muted("Loading…"));
+
+        Tasks.run("Group quizzes", () -> new MemberData(admin.groupQuizzes(group.id()),
+                        quizzes.page(new QuizDao.Filters(null, null, null,
+                                QuizDao.Status.ACTIVE, 1, 200, false))),
+                data -> {
+                    if (isSelected(group)) {
+                        renderMembers(group, data);
+                    }
+                },
+                error -> {
+                    if (isSelected(group)) {
+                        Panels.clear(members);
+                        members.add(Dialogs.inlineError("Could not load group quizzes: "
+                                + Dialogs.describe(error)));
+                    }
+                });
+    }
+
+    private boolean isSelected(LookupDao.GroupRow group) {
+        NodeData node = selectedNode();
+        return node != null && node.row().id().equals(group.id());
+    }
+
+    private void renderMembers(LookupDao.GroupRow group, MemberData data) {
+        Panels.clear(members);
+        List<AdminDaos.GroupQuizRow> rows = data.members();
+        List<String> memberIds = rows.stream().map(AdminDaos.GroupQuizRow::quizId).toList();
+
+        JComboBox<QuizOption> picker = new JComboBox<>();
+        for (QuizDao.QuizRow quiz : data.available().rows()) {
+            if (!memberIds.contains(quiz.id())) {
+                picker.addItem(new QuizOption(quiz.title(), quiz.id()));
+            }
+        }
+        picker.setEnabled(picker.getItemCount() > 0);
+
+        JButton add = Buttons.secondary("Add to group", () -> {
+            QuizOption option = (QuizOption) picker.getSelectedItem();
+            if (option == null) {
+                return;
+            }
+            Tasks.run("Add quiz to group", () -> {
+                admin.addQuizToGroup(group.id(), option.id(), 0);
+                return true;
+            }, done -> loadMembers(group),
+                    error -> Dialogs.error(navigator.window(), "Add quiz to group", error));
+        });
+        add.setEnabled(picker.getItemCount() > 0);
+
+        JPanel addRow = new JPanel(new MigLayout("insets 0 0 6 0", "[grow]6[]"));
+        addRow.add(picker, "growx");
+        addRow.add(add);
+        members.add(addRow, "growx");
+
+        if (rows.isEmpty()) {
+            members.add(Labels.muted("No quizzes in this group yet."));
+            return;
+        }
+        for (AdminDaos.GroupQuizRow row : rows) {
+            JPanel line = new JPanel(new MigLayout("fillx, insets 6 8", "[grow][]"));
+            line.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Palette.border()));
+            line.add(Labels.body(row.title() + (row.archived() ? "  (archived)" : "")));
+            line.add(Buttons.flat("Remove", () -> Tasks.run("Remove from group", () -> {
+                admin.removeQuizFromGroup(group.id(), row.quizId());
+                return true;
+            }, done -> loadMembers(group),
+                    error -> Dialogs.error(navigator.window(), "Remove from group", error))));
+            members.add(line, "growx");
+        }
+        members.revalidate();
+        members.repaint();
+    }
+
+    private void addRow(JPanel form, String label, JComponent field) {
+        JLabel caption = new JLabel(label);
+        caption.setLabelFor(field);
+        form.add(caption);
+        form.add(field, "growx, wrap");
     }
 
     private record NodeData(LookupDao.GroupRow row, int depth) {
         @Override
         public String toString() {
-            return "    ".repeat(depth) + row.name() + " (" + row.quizCount() + ")";
+            return "    ".repeat(Math.max(0, depth)) + row.name()
+                    + " (" + row.quizCount() + ")";
         }
     }
 
@@ -117,166 +348,6 @@ public class GroupsAdminView extends JPanel implements MainFrame.Refreshable {
         }
     }
 
-    @Override
-    public void refresh() {
-        Tasks.run("Groups", lookup::groupTree, nodes -> {
-            DefaultMutableTreeNode root = new DefaultMutableTreeNode("Groups");
-            java.util.Deque<DefaultMutableTreeNode> stack = new java.util.ArrayDeque<>();
-            stack.push(root);
-            for (LookupDao.GroupTreeNode n : nodes) {
-                DefaultMutableTreeNode node = new DefaultMutableTreeNode(
-                        new NodeData(n.group(), n.depth()));
-                while (stack.size() > n.depth() + 1) stack.pop();
-                stack.peek().add(node);
-                stack.push(node);
-            }
-            ((DefaultTreeModel) tree.getModel()).setRoot(root);
-            for (int i = 0; i < tree.getRowCount(); i++) tree.expandRow(i);
-        }, err -> JOptionPane.showMessageDialog(this, err.getMessage()));
-    }
-
-    private void groupDialog(LookupDao.GroupRow existing) {
-        JTextField name = new JTextField(existing == null ? "" : existing.name(), 20);
-        JTextField description = new JTextField(existing == null ? ""
-                : (existing.description() == null ? "" : existing.description()), 22);
-        JComboBox<ParentOption> parent = new JComboBox<>();
-        parent.addItem(new ParentOption("(top-level group)", null));
-        List<LookupDao.GroupTreeNode> groupNodes;
-        try {
-            groupNodes = lookup.groupTree();
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, e.getMessage());
-            return;
-        }
-        Set<String> excluded = new HashSet<>();
-        if (existing != null) {
-            excluded.add(existing.id());
-            for (LookupDao.GroupTreeNode n : groupNodes) {
-                if (excluded.contains(n.group().parentId())) excluded.add(n.group().id());
-            }
-        }
-        for (LookupDao.GroupTreeNode n : groupNodes) {
-            if (!excluded.contains(n.group().id())) {
-                parent.addItem(new ParentOption(
-                        "    ".repeat(n.depth()) + n.group().name(), n.group().id()));
-            }
-        }
-        if (existing != null && existing.parentId() != null) {
-            for (int i = 0; i < parent.getItemCount(); i++) {
-                ParentOption item = parent.getItemAt(i);
-                if (existing.parentId().equals(item.id())) {
-                    parent.setSelectedIndex(i);
-                    break;
-                }
-            }
-        }
-        SpinnerNumberModel sortOrder = new SpinnerNumberModel(existing == null ? 0 : existing.sortOrder(), 0, 999, 1);
-
-        JPanel panel = new JPanel(new MigLayout("wrap 2", "[][grow]"));
-        panel.add(new JLabel("Name:"));
-        panel.add(name);
-        panel.add(new JLabel("Description:"));
-        panel.add(description);
-        panel.add(new JLabel("Parent:"));
-        panel.add(parent);
-        panel.add(new JLabel("Sort order:"));
-        panel.add(new JSpinner(sortOrder));
-        int ok = JOptionPane.showConfirmDialog(this, panel,
-                existing == null ? "New Group" : "Edit Group",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (ok != JOptionPane.OK_OPTION || name.getText().isBlank()) return;
-
-        ParentOption parentValue = (ParentOption) parent.getSelectedItem();
-        String parentId = parentValue == null ? null : parentValue.id();
-        int order = (Integer) sortOrder.getValue();
-        String trimmedName = name.getText().trim();
-
-        Tasks.run("Save group", () -> {
-            if (existing == null) {
-                admin.createGroup(trimmedName, description.getText(), parentId, order);
-            } else {
-                admin.updateGroup(existing.id(), trimmedName, description.getText(), parentId, order);
-            }
-            return true;
-        }, success -> refresh(),
-                err -> JOptionPane.showMessageDialog(this, err.getMessage(), "Save", JOptionPane.ERROR_MESSAGE));
-    }
-
-    private void loadMembers() {
-        var node = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
-        if (!(node.getUserObject() instanceof NodeData n)) return;
-        LookupDao.GroupRow group = n.row();
-        membersTitle.setText(group.name() + " — quizzes in this group");
-        membersPanel.removeAll();
-        membersPanel.add(Tasks.muted("Loading…"));
-        membersPanel.revalidate();
-
-        Tasks.run("Group quizzes", () -> new Object[]{admin.groupQuizzes(group.id()),
-                quizDao.page(new QuizDao.Filters(null, null, null, QuizDao.Status.ACTIVE, 1, 200, false))},
-                data -> {
-                    @SuppressWarnings("unchecked")
-                    List<AdminDaos.GroupQuizRow> members = (List<AdminDaos.GroupQuizRow>) data[0];
-                    QuizDao.Page available = (QuizDao.Page) data[1];
-                    if (isSelectedGroup(group.id())) renderMembers(group, members, available);
-                }, err -> {
-                    if (isSelectedGroup(group.id())) {
-                        JOptionPane.showMessageDialog(this, err.getMessage());
-                    }
-                });
-    }
-
-    private boolean isSelectedGroup(String groupId) {
-        Object selected = tree.getLastSelectedPathComponent();
-        return selected instanceof DefaultMutableTreeNode node
-                && node.getUserObject() instanceof NodeData data
-                && data.row().id().equals(groupId);
-    }
-
-    private void renderMembers(LookupDao.GroupRow group, List<AdminDaos.GroupQuizRow> members,
-                               QuizDao.Page available) {
-        membersPanel.removeAll();
-
-        JPanel addRow = new JPanel(new MigLayout("insets 0 0 8 0", "[grow][]"));
-        JComboBox<QuizOption> picker = new JComboBox<>();
-        var memberIds = members.stream().map(AdminDaos.GroupQuizRow::quizId).toList();
-        for (QuizDao.QuizRow q : available.rows()) {
-            if (!memberIds.contains(q.id())) picker.addItem(new QuizOption(q.title(), q.id()));
-        }
-        picker.setEnabled(picker.getItemCount() > 0);
-        JButton add = new JButton("Add to group");
-        add.setEnabled(picker.getItemCount() > 0);
-        add.addActionListener(e -> {
-            QuizOption value = (QuizOption) picker.getSelectedItem();
-            if (value == null) return;
-            String quizId = value.id();
-            Tasks.run("Add membership", () -> {
-                admin.addQuizToGroup(group.id(), quizId, 0);
-                return true;
-            }, success -> loadMembers(),
-                    err -> JOptionPane.showMessageDialog(this, err.getMessage()));
-        });
-        addRow.add(picker, "growx");
-        addRow.add(add);
-        membersPanel.add(addRow, "growx, wrap 8");
-
-        if (members.isEmpty()) {
-            membersPanel.add(Tasks.muted("No quizzes in this group yet."));
-        }
-        for (AdminDaos.GroupQuizRow m : members) {
-            JPanel row = new JPanel(new MigLayout("fillx, insets 6 10", "[grow][]"));
-            row.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0,
-                    UIManager.getColor("Component.borderColor")));
-            row.add(new JLabel(m.title() + (m.archived() ? "  (archived)" : "")));
-            JButton remove = new JButton("Remove");
-            remove.addActionListener(e -> Tasks.run("Remove membership", () -> {
-                admin.removeQuizFromGroup(group.id(), m.quizId());
-                return true;
-            }, success -> loadMembers(),
-                    err -> JOptionPane.showMessageDialog(this, err.getMessage())));
-            row.add(remove);
-            membersPanel.add(row, "growx");
-        }
-        membersPanel.revalidate();
-        membersPanel.repaint();
+    private record MemberData(List<AdminDaos.GroupQuizRow> members, QuizDao.Page available) {
     }
 }

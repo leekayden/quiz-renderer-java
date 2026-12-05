@@ -1,6 +1,9 @@
 package com.kayde.quizrenderer.ui.components;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import com.kayde.quizrenderer.core.util.Translit;
+import com.kayde.quizrenderer.ui.theme.Palette;
+import com.kayde.quizrenderer.ui.theme.ThemeManager;
 import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
@@ -31,8 +34,16 @@ public final class VirtualKeyboardPanel extends JPanel {
 
     public VirtualKeyboardPanel(Consumer<String> onInsert) {
         this.onInsert = onInsert;
-        setLayout(new MigLayout("fillx, wrap 1, insets 6", "[grow]"));
-        setBorder(BorderFactory.createLineBorder(UIManager.getColor("Component.borderColor")));
+        setLayout(new MigLayout("fillx, wrap 1, insets 8", "[grow]"));
+        if (ThemeManager.usesCustomWindowDecorations()) {
+            putClientProperty(FlatClientProperties.STYLE,
+                    "background: darken($Panel.background, 2%); "
+                            + "border: 1,1,1,1, $Component.borderColor, 1, 8");
+            draft.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT,
+                    "Type phonetically to transliterate…");
+        } else {
+            setBorder(BorderFactory.createLineBorder(Palette.border()));
+        }
 
         JPanel top = new JPanel(new MigLayout("insets 0", "[][grow][]"));
         JComboBox<Language> langBox = new JComboBox<>(Language.values());
@@ -96,9 +107,12 @@ public final class VirtualKeyboardPanel extends JPanel {
                 ? Translit.RUSSIAN_PALETTE : Translit.JAPANESE_PALETTE;
         for (String ch : palette) {
             JButton b = new JButton(ch);
-            b.setMargin(new Insets(0, 3, 0, 3));
+            b.setMargin(new Insets(1, 5, 1, 5));
             b.setFont(b.getFont().deriveFont(11f));
-            b.putClientProperty("JButton.buttonType", "flat");
+            if (ThemeManager.usesCustomWindowDecorations()) {
+                b.putClientProperty(FlatClientProperties.BUTTON_TYPE,
+                        FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+            }
             b.addActionListener(e -> onInsert.accept(ch));
             palettePanel.add(b);
         }

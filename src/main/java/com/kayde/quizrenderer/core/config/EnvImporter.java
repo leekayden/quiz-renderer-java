@@ -2,7 +2,6 @@ package com.kayde.quizrenderer.core.config;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,28 +39,61 @@ public final class EnvImporter {
     }
 
     /**
-     * Parses a mysql://user:pass@host:port/db URL (password URL-decoded, as
-     * dotenv keeps it percent-encoded) into connection pieces.
+     * Parses a mysql://user:pass@host:port/db URL into connection pieces.
+     *
+     * <p>dotenv keeps the credentials percent-encoded, so they are decoded
+     * exactly once. {@link java.net.URLDecoder} is deliberately not used:
+     * it turns a literal '+' into a space and rejects a decoded '%'. The web
+     * app uses {@code decodeURIComponent}, which leaves '+' alone; this
+     * matches it.
      */
     public static Imported fromDatabaseUrl(String databaseUrl) {
         URI uri = URI.create(databaseUrl.replaceFirst("^mysql://", "http://"));
         String host = uri.getHost();
         int port = uri.getPort() <= 0 ? 3306 : uri.getPort();
-        String userInfo = uri.getUserInfo();
+        // getRawUserInfo, not getUserInfo: the latter already decodes once,
+        // and decoding its result again aborted the import.
+        String userInfo = uri.getRawUserInfo();
         String user = null;
         String password = null;
         if (userInfo != null) {
             int colon = userInfo.indexOf(':');
             if (colon >= 0) {
-                user = URLDecoder.decode(userInfo.substring(0, colon), StandardCharsets.UTF_8);
-                password = URLDecoder.decode(userInfo.substring(colon + 1), StandardCharsets.UTF_8);
+                user = percentDecode(userInfo.substring(0, colon));
+                password = percentDecode(userInfo.substring(colon + 1));
             } else {
-                user = userInfo;
+                user = percentDecode(userInfo);
             }
         }
         String path = uri.getPath();
         String database = (path != null && path.startsWith("/")) ? path.substring(1) : "quiz-renderer";
         return new Imported(host, port, database, user, password, Map.of());
+    }
+
+    /**
+     * Decodes %XX escapes as UTF-8 and leaves every other character alone.
+     * A '%' that does not start a valid escape stays a '%'.
+     */
+    static String percentDecode(String value) {
+        if (value == null || value.indexOf('%') < 0) {
+            return value;
+        }
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '%' && i + 2 < value.length()) {
+                int high = Character.digit(value.charAt(i + 1), 16);
+                int low = Character.digit(value.charAt(i + 2), 16);
+                if (high >= 0 && low >= 0) {
+                    bytes.write((high << 4) + low);
+                    i += 2;
+                    continue;
+                }
+            }
+            byte[] raw = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
+            bytes.write(raw, 0, raw.length);
+        }
+        return bytes.toString(StandardCharsets.UTF_8);
     }
 
     /** Sibling web repo's .env, if it exists next to this project. */

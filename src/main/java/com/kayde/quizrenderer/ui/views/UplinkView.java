@@ -1,175 +1,198 @@
 package com.kayde.quizrenderer.ui.views;
 
-import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.core.db.Database;
+import com.kayde.quizrenderer.core.db.QuizDao;
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.offline.LocalStore;
 import com.kayde.quizrenderer.core.offline.UplinkService;
 import com.kayde.quizrenderer.ui.AppContext;
-import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.ui.Refreshable;
+import com.kayde.quizrenderer.ui.UiMetrics;
+import com.kayde.quizrenderer.ui.components.Buttons;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
 import com.kayde.quizrenderer.ui.components.MarkdownPane;
+import com.kayde.quizrenderer.ui.components.Panels;
 import com.kayde.quizrenderer.ui.components.Tasks;
-import com.kayde.quizrenderer.ui.theme.ThemeManager;
+import com.kayde.quizrenderer.ui.shell.Navigator;
+import com.kayde.quizrenderer.ui.theme.Palette;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.BorderFactory;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JProgressBar;
+import javax.swing.JScrollPane;
+import java.awt.Dimension;
 import java.util.List;
 
 /**
- * Offline Uplink manager (web /uplink parity): register quizzes for offline
- * taking (server + local H2), remove uplinks, see local storage usage, and
- * sync pending offline attempts.
+ * Offline uplink manager: quizzes stored on this computer, local storage use,
+ * and the queue of attempts waiting to sync.
  */
-public class UplinkView extends JPanel implements MainFrame.Refreshable {
+public final class UplinkView extends JPanel implements Refreshable {
 
-    private final MainFrame frame;
+    private static final long QUOTA_BYTES = 50L * 1024 * 1024;
+
+    private final Navigator navigator;
     private final AppContext ctx;
     private final UplinkService uplink = new UplinkService();
     private final LocalStore store = new LocalStore();
-    private final JPanel list = new JPanel(new MigLayout("fillx, wrap 1, insets 0", "[grow]"));
+
+    private final JPanel list = Panels.column();
     private final JProgressBar storage = new JProgressBar(0, 100);
-    private final JLabel storageLabel = Tasks.muted(" ");
-    private final JLabel pendingLabel = Tasks.muted(" ");
+    private final JLabel storageLabel = Labels.small(" ");
+    private final JLabel pendingLabel = Labels.small(" ");
+    private final JLabel summary = Labels.description(" ");
 
-    public UplinkView(MainFrame frame, AppContext ctx) {
-        this.frame = frame;
+    public UplinkView(Navigator navigator, AppContext ctx) {
+        super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
+        this.navigator = navigator;
         this.ctx = ctx;
-        setLayout(new MigLayout("fill, insets 20, wrap 1", "[grow]"));
-        add(Tasks.heading("Offline Uplink Manager", 18f));
-        add(Tasks.muted("Uplink quizzes to this computer to take them without a connection. "
-                + "Scores are stored locally and sync automatically when you reconnect."), "wrap 10");
 
-        JPanel storageCard = new JPanel(new MigLayout("fillx, wrap 1, insets 10", "[grow]"));
-        storageCard.setBorder(BorderFactory.createLineBorder(
-                UIManager.getColor("Component.borderColor")));
+        add(Panels.header(I18n.tr("uplink.title"),
+                I18n.tr("uplink.description"), null), "growx");
+
+        JPanel cards = new JPanel(new MigLayout("fillx, insets 0, wrap 2", "[grow][grow]"));
+        cards.setOpaque(false);
+
+        JPanel storageCard = new JPanel(new MigLayout("fillx, wrap 1, insets 12", "[grow]"));
+        storageCard.setBorder(BorderFactory.createLineBorder(Palette.border()));
+        storageCard.add(Labels.small("Local storage"), "growx");
+        storageCard.add(storageLabel, "growx, gaptop 2");
+        storage.setBorderPainted(false);
         storage.setPreferredSize(new Dimension(0, 6));
-        storageCard.add(storageLabel, "growx, wrap 2");
-        storageCard.add(storage, "growx");
-        add(storageCard, "growx, wrap 8");
+        storageCard.add(storage, "growx, gaptop 4");
+        cards.add(storageCard, "growx");
 
-        JPanel pendingCard = new JPanel(new MigLayout("fillx, insets 10", "[grow][]"));
-        pendingCard.setBorder(BorderFactory.createLineBorder(
-                UIManager.getColor("Component.borderColor")));
-        pendingCard.add(pendingLabel, "growx");
-        JButton sync = new JButton("Sync now");
-        sync.addActionListener(e -> syncNow());
-        pendingCard.add(sync);
-        add(pendingCard, "growx, wrap 8");
+        JPanel syncCard = new JPanel(new MigLayout("fillx, insets 12", "[grow][]"));
+        syncCard.setBorder(BorderFactory.createLineBorder(Palette.border()));
+        JPanel syncText = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
+        syncText.setOpaque(false);
+        syncText.add(Labels.small("Pending results"), "growx");
+        syncText.add(pendingLabel, "growx");
+        syncCard.add(syncText, "growx");
+        syncCard.add(Buttons.secondary(I18n.tr("uplink.syncNow"), this::syncNow), "aligny bottom");
+        cards.add(syncCard, "growx");
 
-        JLabel available = Tasks.heading("Available Quizzes", 13f);
-        add(available, "wrap 4");
-        JScrollPane scroll = new JScrollPane(list);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setPreferredSize(new Dimension(0, 0));
-        add(scroll, "grow, pushy");
+        add(cards, "growx, gaptop " + UiMetrics.SECTION_GAP);
+        add(Labels.heading("Available quizzes"), "gaptop " + UiMetrics.SECTION_GAP);
+        add(summary, "growx");
+        JScrollPane scroll = Panels.pageScroll(list);
+        add(scroll, "grow, pushy, gaptop " + UiMetrics.CONTROL_GAP);
     }
 
     @Override
     public void refresh() {
         if (!ctx.isLoggedIn()) {
-            list.removeAll();
-            list.add(Tasks.muted("Log in to manage offline uplinks."));
-            list.revalidate();
+            Panels.clear(list);
+            list.add(Labels.muted("Sign in to manage offline uplinks."));
             return;
         }
-        Tasks.run("Uplink state", () -> {
-            var quizzes = new QuizDao().page(new QuizDao.Filters(
-                    null, null, null, QuizDao.Status.ACTIVE, 1, 100, false));
-            var uplinked = store.uplinkedQuizzes();
-            var pending = store.unsyncedAttempts();
-            long bytes = store.uplinkStorageBytes();
-            return new Object[]{quizzes, uplinked, pending, bytes};
-        }, this::render,
-                err -> {
-                    list.removeAll();
-                    list.add(Tasks.muted("Could not load uplink state: " + err.getMessage()));
-                    list.revalidate();
+        summary.setText("Loading uplink state…");
+        Tasks.run("Uplink state", () -> new State(
+                        new QuizDao().page(new QuizDao.Filters(null, null, null,
+                                QuizDao.Status.ACTIVE, 1, 100, false)),
+                        store.uplinkedQuizzes(),
+                        store.unsyncedAttempts(),
+                        store.uplinkStorageBytes()),
+                this::render,
+                error -> {
+                    Panels.clear(list);
+                    list.add(Dialogs.inlineError("Could not load uplink state: "
+                            + Dialogs.describe(error)));
+                    summary.setText(" ");
                 });
     }
 
-    private void render(Object[] data) {
-        QuizDao.Page quizzes = (QuizDao.Page) data[0];
-        @SuppressWarnings("unchecked")
-        List<LocalStore.UplinkedQuiz> uplinked = (List<LocalStore.UplinkedQuiz>) data[1];
-        @SuppressWarnings("unchecked")
-        List<LocalStore.PendingAttempt> pending = (List<LocalStore.PendingAttempt>) data[2];
-        long bytes = (Long) data[3];
+    private void render(State state) {
+        storage.setValue((int) Math.min(100, state.bytes() * 100 / QUOTA_BYTES));
+        storageLabel.setText(human(state.bytes()) + " of " + human(QUOTA_BYTES) + " used");
 
-        // Storage bar: cap the visual at 50 MB.
-        long quota = 50L * 1024 * 1024;
-        storage.setValue((int) Math.min(100, bytes * 100 / quota));
-        storageLabel.setText("Local Storage Used — " + human(bytes) + " / " + human(quota));
-
-        int unsynced = pending.size();
+        int unsynced = state.pending().size();
+        pendingLabel.setForeground(unsynced == 0 ? Palette.mutedText() : Palette.warning());
         pendingLabel.setText(unsynced == 0
-                ? "All offline attempts are synced."
-                : unsynced + " offline attempt(s) waiting to sync"
-                        + (Database.healthy() ? "" : " — will upload when the connection returns"));
-        pendingLabel.setForeground(unsynced == 0 ? ThemeManager.mutedFg() : ThemeManager.warning());
+                ? "Everything is synced."
+                : unsynced + " attempt(s) waiting"
+                + (Database.healthy() ? "" : " — they upload when the connection returns"));
 
-        var uplinkedIds = uplinked.stream().map(LocalStore.UplinkedQuiz::quizId).toList();
-        list.removeAll();
-        if (quizzes.rows().isEmpty()) {
-            list.add(Tasks.muted("No quizzes available to uplink."));
+        Panels.clear(list);
+        summary.setText(Labels.plural(state.quizzes().rows().size(), "quiz", "quizzes")
+                + " available");
+        if (state.quizzes().rows().isEmpty()) {
+            list.add(Labels.muted("No quizzes available to uplink."));
+            return;
         }
-        for (QuizDao.QuizRow q : quizzes.rows()) {
-            boolean isUplinked = uplinkedIds.contains(q.id());
-            JPanel row = new JPanel(new MigLayout("fillx, insets 8 12", "[grow]"));
-            row.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0,
-                    UIManager.getColor("Component.borderColor")));
-            JPanel info = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
-            info.setOpaque(false);
-            info.add(new JLabel(q.title()));
-            String desc = MarkdownPane.plainText(q.description());
-            if (desc.length() > 90) desc = desc.substring(0, 90) + "…";
-            info.add(Tasks.muted(q.questionCount() + " questions"
-                    + (desc.isBlank() ? "" : " · " + desc)));
-            row.add(info, "growx");
-            if (isUplinked) {
-                row.add(new JLabel("Uplinked"));
-                JButton remove = new JButton("Remove");
-                String quizId = q.id();
-                remove.addActionListener(e -> Tasks.run("Remove uplink", () -> {
-                    uplink.removeUplink(ctx.user().id(), quizId);
-                    return true;
-                }, ok -> refresh(),
-                        err -> JOptionPane.showMessageDialog(this, err.getMessage())));
-                row.add(remove);
+        List<String> uplinkedIds = state.uplinked().stream()
+                .map(LocalStore.UplinkedQuiz::quizId).toList();
+        for (QuizDao.QuizRow quiz : state.quizzes().rows()) {
+            list.add(row(quiz, uplinkedIds.contains(quiz.id())), "growx");
+        }
+    }
+
+    private JPanel row(QuizDao.QuizRow quiz, boolean uplinked) {
+        JPanel row = new JPanel(new MigLayout("fillx, insets 10 12", "[grow][]"));
+        row.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Palette.border()));
+
+        JPanel text = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
+        text.setOpaque(false);
+        text.add(Labels.bold(quiz.title()), "growx");
+        String description = MarkdownPane.plainText(quiz.description());
+        if (description.length() > 90) {
+            description = description.substring(0, 90) + "…";
+        }
+        text.add(Labels.small(quiz.questionCount() + " questions"
+                + (description.isBlank() ? "" : " · " + description)), "growx");
+        row.add(text, "growx");
+
+        if (uplinked) {
+            row.add(Labels.small("Uplinked"), "split 2");
+            row.add(Buttons.flat("Remove", () -> changeUplink(quiz, false)));
+        } else {
+            row.add(Buttons.secondary("Uplink", () -> changeUplink(quiz, true)));
+        }
+        return row;
+    }
+
+    private void changeUplink(QuizDao.QuizRow quiz, boolean add) {
+        Tasks.run(add ? "Uplink quiz" : "Remove uplink", () -> {
+            if (add) {
+                uplink.uplink(ctx.user().id(), quiz.id());
             } else {
-                JButton uplinkBtn = new JButton("Uplink");
-                String quizId = q.id();
-                uplinkBtn.addActionListener(e -> Tasks.run("Uplink quiz", () -> {
-                    uplink.uplink(ctx.user().id(), quizId);
-                    return true;
-                }, ok -> refresh(),
-                        err -> JOptionPane.showMessageDialog(this, err.getMessage())));
-                row.add(uplinkBtn);
+                uplink.removeUplink(ctx.user().id(), quiz.id());
             }
-            list.add(row, "growx");
-        }
-        list.revalidate();
-        list.repaint();
+            return true;
+        }, done -> refresh(), error -> Dialogs.error(navigator.window(),
+                add ? "Uplink quiz" : "Remove uplink", error));
     }
 
     private void syncNow() {
         Tasks.run("Sync offline attempts", () -> uplink.syncPending(ctx.user().id()),
                 stats -> {
                     if (stats.synced() == 0 && stats.failed() == 0) {
-                        JOptionPane.showMessageDialog(this, "Nothing to sync.");
+                        Dialogs.info(navigator.window(), "Sync", "Nothing to sync.");
                     } else {
-                        JOptionPane.showMessageDialog(this,
+                        Dialogs.info(navigator.window(), "Sync",
                                 "Synced " + stats.synced() + " attempt(s)"
-                                        + (stats.failed() > 0 ? "; " + stats.failed() + " failed" : "") + ".",
-                                "Sync", JOptionPane.INFORMATION_MESSAGE);
+                                        + (stats.failed() > 0
+                                        ? "; " + stats.failed() + " failed" : "") + ".");
                     }
                     refresh();
                 },
-                err -> JOptionPane.showMessageDialog(this, err.getMessage(), "Sync", JOptionPane.ERROR_MESSAGE));
+                error -> Dialogs.error(navigator.window(), "Sync", error));
     }
 
-    private static String human(long b) {
-        if (b < 1024) return b + " B";
-        if (b < 1024 * 1024) return String.format("%.1f KB", b / 1024.0);
-        return String.format("%.1f MB", b / (1024.0 * 1024));
+    private static String human(long bytes) {
+        if (bytes < 1024) {
+            return bytes + " B";
+        }
+        if (bytes < 1024 * 1024) {
+            return String.format("%.1f KB", bytes / 1024.0);
+        }
+        return String.format("%.1f MB", bytes / (1024.0 * 1024));
+    }
+
+    private record State(QuizDao.Page quizzes, List<LocalStore.UplinkedQuiz> uplinked,
+                         List<LocalStore.PendingAttempt> pending, long bytes) {
     }
 }

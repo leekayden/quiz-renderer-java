@@ -39,7 +39,7 @@ public record QuizJson(
     /** Applied defaults, exactly like Zod parse on the web side. */
     public QuizJson withDefaults() {
         return new QuizJson(
-                id, title, description, coverNotes,
+                id, title, description, coverNotes == null ? List.of() : coverNotes,
                 feedbackModeOrDefault(),
                 (timeLimit != null && timeLimit == 0) ? null : timeLimit,
                 shuffleQuestionsOrDefault(),
@@ -48,9 +48,10 @@ public record QuizJson(
     }
 
     public static QuizJson fromNode(JsonNode n) {
-        List<String> coverNotes = null;
+        // Absent means empty, never null: the web app's schema defaults the
+        // field to [], so a quiz without cover notes is an ordinary quiz.
+        List<String> coverNotes = new ArrayList<>();
         if (n.get("coverNotes") != null && n.get("coverNotes").isArray()) {
-            coverNotes = new ArrayList<>();
             for (JsonNode c : n.get("coverNotes")) coverNotes.add(c.asText());
         }
         List<Question> questions = new ArrayList<>();

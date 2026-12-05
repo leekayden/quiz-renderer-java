@@ -3,40 +3,52 @@ package com.kayde.quizrenderer.ui.views.admin;
 import com.kayde.quizrenderer.core.db.AdminDaos;
 import com.kayde.quizrenderer.core.db.LookupDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
-import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.core.i18n.I18n;
+import com.kayde.quizrenderer.ui.AppContext;
+import com.kayde.quizrenderer.ui.Refreshable;
+import com.kayde.quizrenderer.ui.UiMetrics;
+import com.kayde.quizrenderer.ui.components.Buttons;
+import com.kayde.quizrenderer.ui.components.Columns;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
+import com.kayde.quizrenderer.ui.components.Panels;
+import com.kayde.quizrenderer.ui.components.TableRenderers;
+import com.kayde.quizrenderer.ui.components.TableView;
 import com.kayde.quizrenderer.ui.components.Tasks;
+import com.kayde.quizrenderer.ui.shell.Navigator;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
-import java.awt.*;
+import javax.swing.DefaultListCellRenderer;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import java.awt.Component;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 
-/**
- * Admin: assignment management (web /admin/assignments parity) — create
- * (user + quiz XOR group, optional flag, due date), delete, table view.
- */
-public class AssignmentsAdminView extends JPanel implements MainFrame.Refreshable {
+/** Admin: assign quizzes or groups to users, and review existing assignments. */
+public final class AssignmentsAdminView extends JPanel implements Refreshable {
 
-    private static final DateTimeFormatter DUE = DateTimeFormatter.ofPattern("MMM d, yyyy");
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMM yyyy");
 
+    private final Navigator navigator;
     private final AdminDaos admin = new AdminDaos();
-    private final DefaultTableModel model = new DefaultTableModel(
-            new Object[]{"User", "Target", "Optional", "Due", "Created"}, 0) {
-        @Override
-        public boolean isCellEditable(int r, int c) {
-            return false;
-        }
-    };
-    private final JTable table = new JTable(model);
+    private final TableView<AdminDaos.AdminAssignmentRow> table;
     private final JComboBox<AdminDaos.UserRow> userCombo = new JComboBox<>();
     private final JComboBox<TargetOption> targetCombo = new JComboBox<>();
-    private final JCheckBox optionalBox = new JCheckBox("Optional");
-    private final JTextField dueField = new JTextField(10);
-    private List<AdminDaos.AdminAssignmentRow> assignmentRows = List.of();
-    private boolean targetTypeIsQuiz = true;
+    private final JComboBox<String> typeCombo = new JComboBox<>(new String[]{"Quiz", "Group"});
+    private final JCheckBox optional = new JCheckBox("Optional");
+    private final JTextField due = new JTextField(10);
+    private final JButton delete = new JButton("Delete selected");
+    private final JLabel summary = Labels.description(" ");
+
+    private boolean targetIsQuiz = true;
 
     private record TargetOption(String label, String id) {
         @Override
@@ -45,164 +57,170 @@ public class AssignmentsAdminView extends JPanel implements MainFrame.Refreshabl
         }
     }
 
-    public AssignmentsAdminView(MainFrame frame, com.kayde.quizrenderer.ui.AppContext ctx) {
-        setLayout(new MigLayout("fill, insets 24, wrap 1", "[grow]"));
-        add(Tasks.heading("Assignments", 20f), "growx");
-        add(Tasks.muted("Assign quizzes or groups to users and manage existing assignments."),
-                "growx, wrap 12");
+    public AssignmentsAdminView(Navigator navigator, AppContext ctx) {
+        super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
+        this.navigator = navigator;
 
-        // ── create form ───────────────────────────────────────────────
-        JPanel form = new JPanel(new MigLayout("fillx, insets 12", "[][][][grow][][]"));
-        form.setBorder(BorderFactory.createTitledBorder("New Assignment"));
+        table = TableView.of("Assignments",
+                Columns.text("User", 160, AdminDaos.AdminAssignmentRow::userName),
+                Columns.text("Target", 300, row -> row.quizTitle() != null
+                        ? "Quiz · " + row.quizTitle()
+                        : "Group · " + (row.groupName() == null ? "?" : row.groupName())),
+                Columns.text("Requirement", 110, row -> row.isOptional() ? "Optional" : "Required"),
+                Columns.of("Due", 120, Instant.class, AdminDaos.AdminAssignmentRow::dueAt,
+                        TableRenderers.date(DATE)),
+                Columns.of("Created", 120, Instant.class,
+                        AdminDaos.AdminAssignmentRow::createdAt, TableRenderers.date(DATE)));
+        table.setEmptyText("No assignments yet.");
+        table.onSelection(row -> delete.setEnabled(row != null));
+
+        delete.setEnabled(false);
+        delete.addActionListener(e -> deleteSelected());
+
+        add(Panels.header(I18n.tr("admin.assignments.title"),
+                I18n.tr("admin.assignments.description"), null),
+                "growx");
+        add(form(), "growx, gaptop " + UiMetrics.SECTION_GAP);
+        add(table, "grow, pushy, gaptop " + UiMetrics.SECTION_GAP);
+        add(Panels.row(delete, summary), "growx, gaptop " + UiMetrics.CONTROL_GAP);
+    }
+
+    private JPanel form() {
+        JPanel card = new JPanel(new MigLayout("fillx, insets 12, wrap 3", "[][220!][][grow][][]"));
+        card.setBorder(javax.swing.BorderFactory.createTitledBorder("New assignment"));
+
         userCombo.setRenderer(new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                                                          boolean isSelected, boolean cellHasFocus) {
-                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                if (value instanceof AdminDaos.UserRow u) setText(u.name() + " (" + u.email() + ")");
+                                                          boolean selected, boolean focus) {
+                super.getListCellRendererComponent(list, value, index, selected, focus);
+                if (value instanceof AdminDaos.UserRow user) {
+                    setText(user.name() + " (" + user.email() + ")");
+                }
                 return this;
             }
         });
-        JComboBox<String> typeCombo = new JComboBox<>(new String[]{"Quiz", "Group"});
         typeCombo.addActionListener(e -> {
-            targetTypeIsQuiz = "Quiz".equals(typeCombo.getSelectedItem());
-            loadTargets((String) typeCombo.getSelectedItem());
+            targetIsQuiz = "Quiz".equals(typeCombo.getSelectedItem());
+            loadTargets(targetIsQuiz);
         });
-        dueField.setToolTipText("YYYY-MM-DD (optional)");
-        JButton create = new JButton("Assign");
-        create.addActionListener(e -> create());
-        form.add(new JLabel("User:"));
-        form.add(userCombo, "width 220!");
-        form.add(new JLabel("Type:"));
-        form.add(typeCombo);
-        form.add(targetCombo, "growx");
-        form.add(optionalBox);
-        form.add(new JLabel("Due:"));
-        form.add(dueField, "wrap");
-        form.add(new JLabel(" "), "span 6, growx");
-        form.add(create, "span, alignx right");
-        add(form, "growx, wrap 8");
+        due.setToolTipText("Optional; YYYY-MM-DD");
+        due.putClientProperty("JTextField.placeholder", "YYYY-MM-DD");
 
-        // ── table ─────────────────────────────────────────────────────
-        JScrollPane scroll = new JScrollPane(table);
-        table.setAutoCreateRowSorter(true);
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setFillsViewportHeight(true);
-        table.setRowHeight(Math.max(28, table.getRowHeight()));
-        table.getAccessibleContext().setAccessibleName("Assignments");
-        table.getAccessibleContext().setAccessibleDescription(
-                "Select an assignment and activate Delete selected to remove it.");
-        table.getColumnModel().getColumn(0).setPreferredWidth(180);
-        table.getColumnModel().getColumn(1).setPreferredWidth(340);
-        table.getColumnModel().getColumn(2).setPreferredWidth(100);
-        table.getColumnModel().getColumn(3).setPreferredWidth(140);
-        table.getColumnModel().getColumn(4).setPreferredWidth(140);
-        scroll.setBorder(BorderFactory.createLineBorder(
-                UIManager.getColor("Component.borderColor")));
-        add(scroll, "grow, pushy");
+        JButton assign = Buttons.primary("Assign", this::assign);
 
-        JButton delete = new JButton("Delete selected");
-        delete.setEnabled(false);
-        table.getSelectionModel().addListSelectionListener(e ->
-                delete.setEnabled(!e.getValueIsAdjusting() && table.getSelectedRow() >= 0));
-        delete.addActionListener(e -> deleteSelected());
-        add(delete, "alignx left");
+        card.add(new JLabel("User"));
+        card.add(userCombo, "width 240!");
+        card.add(new JLabel("Type"));
+        card.add(typeCombo);
+        card.add(optional);
+        card.add(new JPanel(), "wrap");
+
+        card.add(new JLabel("Target"));
+        card.add(targetCombo, "span 3, growx");
+        card.add(new JLabel("Due"));
+        card.add(due, "width 120!, wrap");
+        card.add(assign, "skip 5, alignx right");
+        return card;
     }
 
     @Override
     public void refresh() {
-        Tasks.run("Users", admin::users, users -> {
-            userCombo.removeAllItems();
-            for (AdminDaos.UserRow u : users) userCombo.addItem(u);
-            loadTargets("Quiz");
-        }, err -> JOptionPane.showMessageDialog(this, err.getMessage()));
-        reloadTable();
+        summary.setText("Loading…");
+        Tasks.run("Users and assignments", () -> new Data(admin.users(), admin.allAssignments()),
+                data -> {
+                    userCombo.removeAllItems();
+                    for (AdminDaos.UserRow user : data.users()) {
+                        userCombo.addItem(user);
+                    }
+                    table.setRows(data.assignments());
+                    summary.setText(Labels.plural(data.assignments().size(),
+                            "assignment", "assignments"));
+                    loadTargets(targetIsQuiz);
+                },
+                error -> {
+                    summary.setText("Could not load assignments.");
+                    Dialogs.error(navigator.window(), "Assignments", error);
+                });
     }
 
-    private void loadTargets(String type) {
+    private void loadTargets(boolean quizzes) {
         targetCombo.removeAllItems();
-        Tasks.run("Targets", () -> "Group".equals(type)
-                ? new LookupDao().groupTree()
-                : (Object) new QuizDao().page(new QuizDao.Filters(
-                        null, null, null, QuizDao.Status.ACTIVE, 1, 300, false)),
-                data -> {
-                    if (data instanceof List<?> groups) {
-                        for (Object o : groups) {
-                            LookupDao.GroupTreeNode n = (LookupDao.GroupTreeNode) o;
-                            targetCombo.addItem(new TargetOption(
-                                    "    ".repeat(n.depth()) + n.group().name(), n.group().id()));
+        Tasks.run("Targets", () -> quizzes
+                        ? new TargetList(new QuizDao().page(new QuizDao.Filters(
+                        null, null, null, QuizDao.Status.ACTIVE, 1, 300, false)), null)
+                        : new TargetList(null, new LookupDao().groupTree()),
+                targets -> {
+                    if (quizzes) {
+                        for (QuizDao.QuizRow quiz : targets.quizzes().rows()) {
+                            targetCombo.addItem(new TargetOption(quiz.title(), quiz.id()));
                         }
                     } else {
-                        QuizDao.Page page = (QuizDao.Page) data;
-                        for (QuizDao.QuizRow q : page.rows()) {
-                            targetCombo.addItem(new TargetOption(q.title(), q.id()));
+                        for (LookupDao.GroupTreeNode node : targets.groups()) {
+                            targetCombo.addItem(new TargetOption(
+                                    "    ".repeat(node.depth()) + node.group().name(),
+                                    node.group().id()));
                         }
                     }
-                }, err -> JOptionPane.showMessageDialog(this, err.getMessage()));
+                },
+                error -> Dialogs.error(navigator.window(), "Targets", error));
     }
 
-    private void create() {
-        int selectedUser = userCombo.getSelectedIndex();
-        AdminDaos.UserRow user = selectedUser < 0 ? null : userCombo.getItemAt(selectedUser);
+    private void assign() {
+        AdminDaos.UserRow user = (AdminDaos.UserRow) userCombo.getSelectedItem();
         TargetOption target = (TargetOption) targetCombo.getSelectedItem();
         if (user == null || target == null) {
-            JOptionPane.showMessageDialog(this, "Pick a user and a target.", "Assign", JOptionPane.ERROR_MESSAGE);
+            Dialogs.error(navigator.window(), "Assign",
+                    "Choose a user and a quiz or group.");
             return;
         }
-        String id = target.id();
-        boolean isQuiz = targetTypeIsQuiz;
-        java.time.Instant dueAt = null;
-        String due = dueField.getText().trim();
-        if (!due.isEmpty()) {
+        Instant dueAt = null;
+        String dueText = due.getText().trim();
+        if (!dueText.isEmpty()) {
             try {
-                dueAt = java.time.LocalDate.parse(due).atStartOfDay(ZoneId.systemDefault()).toInstant();
-            } catch (Exception e) {
-                JOptionPane.showMessageDialog(this, "Due date must be YYYY-MM-DD.", "Assign", JOptionPane.ERROR_MESSAGE);
+                dueAt = LocalDate.parse(dueText).atStartOfDay(ZoneId.systemDefault()).toInstant();
+            } catch (Exception error) {
+                Dialogs.error(navigator.window(), "Assign",
+                        "The due date must be written as YYYY-MM-DD.");
                 return;
             }
         }
-        final java.time.Instant finalDue = dueAt;
-        final boolean quiz = isQuiz;
-        final boolean optional = optionalBox.isSelected();
+        final Instant dueInstant = dueAt;
+        boolean quiz = targetIsQuiz;
+        boolean isOptional = optional.isSelected();
+        String targetId = target.id();
         Tasks.run("Create assignment", () -> {
-            admin.createAssignment(user.id(), quiz ? id : null, quiz ? null : id,
-                    optional, finalDue);
+            admin.createAssignment(user.id(), quiz ? targetId : null,
+                    quiz ? null : targetId, isOptional, dueInstant);
             return true;
-        }, success -> {
-            dueField.setText("");
-            optionalBox.setSelected(false);
-            reloadTable();
-        }, err -> JOptionPane.showMessageDialog(this, err.getMessage(), "Assign", JOptionPane.ERROR_MESSAGE));
-    }
-
-    private void reloadTable() {
-        model.setRowCount(0);
-        Tasks.run("Assignments", admin::allAssignments, rows -> {
-            assignmentRows = List.copyOf(rows);
-            for (AdminDaos.AdminAssignmentRow a : rows) {
-                model.addRow(new Object[]{
-                        a.userName(),
-                        a.quizTitle() != null ? "Quiz: " + a.quizTitle()
-                                : "Group: " + (a.groupName() != null ? a.groupName() : "?"),
-                        a.isOptional() ? "optional" : "required",
-                        a.dueAt() == null ? "—" : DUE.format(a.dueAt().atZone(ZoneId.systemDefault())),
-                        DUE.format(a.createdAt().atZone(ZoneId.systemDefault()))});
-            }
-        }, err -> JOptionPane.showMessageDialog(this, err.getMessage()));
+        }, done -> {
+            due.setText("");
+            optional.setSelected(false);
+            refresh();
+        }, error -> Dialogs.error(navigator.window(), "Assign", error));
     }
 
     private void deleteSelected() {
-        int row = table.getSelectedRow();
-        if (row < 0) return;
-        int ok = JOptionPane.showConfirmDialog(this, "Delete the selected assignment?",
-                "Delete", JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (ok != JOptionPane.OK_OPTION) return;
-        int modelRow = table.convertRowIndexToModel(row);
-        AdminDaos.AdminAssignmentRow target = assignmentRows.get(modelRow);
+        AdminDaos.AdminAssignmentRow assignment = table.selected();
+        if (assignment == null) {
+            return;
+        }
+        boolean confirmed = Dialogs.confirmDestructive(navigator.window(), "Delete assignment",
+                "Delete this assignment for " + assignment.userName() + "?", "Delete");
+        if (!confirmed) {
+            return;
+        }
         Tasks.run("Delete assignment", () -> {
-            admin.deleteAssignment(target.id());
+            admin.deleteAssignment(assignment.id());
             return true;
-        }, success -> reloadTable(),
-                err -> JOptionPane.showMessageDialog(this, err.getMessage()));
+        }, done -> refresh(),
+                error -> Dialogs.error(navigator.window(), "Delete assignment", error));
+    }
+
+    private record Data(java.util.List<AdminDaos.UserRow> users,
+                        java.util.List<AdminDaos.AdminAssignmentRow> assignments) {
+    }
+
+    private record TargetList(QuizDao.Page quizzes, java.util.List<LookupDao.GroupTreeNode> groups) {
     }
 }

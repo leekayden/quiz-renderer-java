@@ -104,7 +104,7 @@ public final class DesktopOAuth {
             if (userId == null) {
                 return new Result(null, "The one-time sign-in code was invalid, expired or already used.");
             }
-            var login = auth.loginAs(userId);
+            var login = auth.loginAs(userId, AuthService.METHOD_GOOGLE);
             return login.success() ? new Result(userId, null) : new Result(null, login.error());
         } catch (Exception e) {
             return new Result(null, e.getMessage() == null ? e.toString() : e.getMessage());

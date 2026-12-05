@@ -5,24 +5,52 @@ import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.core.db.QuizMutations;
 import com.kayde.quizrenderer.core.quiz.QuizJson;
 import com.kayde.quizrenderer.core.quiz.QuizValidator;
+import com.kayde.quizrenderer.core.util.Json;
 import com.kayde.quizrenderer.ui.AppContext;
-import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.ui.components.Buttons;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
+import com.kayde.quizrenderer.ui.components.Panels;
 import com.kayde.quizrenderer.ui.components.Tasks;
-import com.kayde.quizrenderer.ui.theme.ThemeManager;
+import com.kayde.quizrenderer.ui.theme.Palette;
+import com.kayde.quizrenderer.ui.theme.Typography;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import java.awt.*;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JFileChooser;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.KeyStroke;
+import javax.swing.ListSelectionModel;
+import javax.swing.WindowConstants;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.Window;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
- * New/Edit quiz dialog (web NewQuizForm/EditQuizForm parity): details form,
- * group tree multi-select, JSON editor with file import and live validation,
- * default +7-day expiry on create.
+ * Create or edit a quiz: details, access and groups, and the JSON content with
+ * live validation.
  */
 public final class QuizEditorDialog extends JDialog {
 
@@ -31,22 +59,25 @@ public final class QuizEditorDialog extends JDialog {
     }
 
     private final AppContext ctx;
-    private final String editQuizId;      // null = create
+    private final String editQuizId;
     private final QuizDao.QuizDetail existing;
     private final SavedListener listener;
 
     private final JTextField titleField = new JTextField(28);
     private final JTextArea descriptionField = new JTextArea(2, 28);
     private final JComboBox<SubjectItem> subjectCombo = new JComboBox<>();
-    private final JComboBox<String> feedbackCombo = new JComboBox<>(
-            new String[]{"IMMEDIATE", "DEFERRED", "NONE"});
+    private final JComboBox<String> feedbackCombo =
+            new JComboBox<>(new String[]{"IMMEDIATE", "DEFERRED", "NONE"});
     private final JTextField accessCodeField = new JTextField(14);
-    private final JCheckBox isPublicBox = new JCheckBox("Publicly accessible (no login required)");
-    private final JTextArea jsonArea = new JTextArea(14, 48);
+    private final JCheckBox publicBox = new JCheckBox("Allow guests to access this quiz");
+    private final JTextArea jsonArea = new JTextArea(14, 52);
     private final DefaultListModel<GroupItem> groupModel = new DefaultListModel<>();
     private final JList<GroupItem> groupList = new JList<>(groupModel);
-    private final JLabel validationLabel = new JLabel(" ");
     private final DefaultListModel<String> errorModel = new DefaultListModel<>();
+    private final JLabel validationLabel = Labels.small(" ");
+    private final JButton saveButton;
+
+    private QuizValidator.Result lastValidation;
 
     private record SubjectItem(String id, String label) {
         @Override
@@ -58,156 +89,163 @@ public final class QuizEditorDialog extends JDialog {
     private record GroupItem(String id, String label, int depth) {
         @Override
         public String toString() {
-            return "    ".repeat(depth) + label;
+            return "    ".repeat(Math.max(0, depth)) + label;
         }
     }
 
-    private QuizEditorDialog(MainFrame owner, AppContext ctx, String editQuizId,
+    private QuizEditorDialog(Window owner, AppContext ctx, String editQuizId,
                              QuizDao.QuizDetail existing, SavedListener listener) {
-        super(owner, editQuizId == null ? "New Quiz" : "Edit Quiz", true);
+        super(owner, editQuizId == null ? "New quiz" : "Edit quiz",
+                ModalityType.APPLICATION_MODAL);
         this.ctx = ctx;
         this.editQuizId = editQuizId;
         this.existing = existing;
         this.listener = listener;
-        buildUi();
+        this.saveButton = Buttons.primary(editQuizId == null ? "Create quiz" : "Save changes",
+                this::save);
+
+        setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        setContentPane(buildContent());
         prefill();
         loadLookups();
+        installEscape();
         pack();
+        setMinimumSize(new Dimension(760, 620));
         setLocationRelativeTo(owner);
+        getRootPane().setDefaultButton(saveButton);
     }
 
-    public static void openNew(MainFrame owner, AppContext ctx, SavedListener listener) {
+    public static void openNew(Window owner, AppContext ctx, SavedListener listener) {
         new QuizEditorDialog(owner, ctx, null, null, listener).setVisible(true);
     }
 
-    public static void openEdit(MainFrame owner, AppContext ctx, QuizDao.QuizDetail detail,
+    public static void openEdit(Window owner, AppContext ctx, QuizDao.QuizDetail detail,
                                 SavedListener listener) {
         new QuizEditorDialog(owner, ctx, detail.row().id(), detail, listener).setVisible(true);
     }
 
-    private void buildUi() {
-        JTabbedPane editorTabs = new JTabbedPane();
-        editorTabs.addTab("Details", buildDetailsTab());
-        editorTabs.addTab("Access & groups", buildAccessTab());
-        editorTabs.addTab("Quiz content", buildContentTab());
+    private JPanel buildContent() {
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Details", detailsTab());
+        tabs.addTab("Access and groups", accessTab());
+        tabs.addTab("Quiz content", contentTab());
 
         JPanel root = new JPanel(new BorderLayout(0, 10));
-        root.setBorder(new EmptyBorder(12, 12, 10, 12));
-        root.add(editorTabs, BorderLayout.CENTER);
-
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        JButton cancel = new JButton("Cancel");
-        cancel.addActionListener(e -> dispose());
-        JButton save = new JButton(editQuizId == null ? "Create quiz" : "Save changes");
-        save.addActionListener(e -> save());
-        actions.add(cancel);
-        actions.add(save);
-        root.add(actions, BorderLayout.SOUTH);
-
-        setContentPane(root);
-        getRootPane().setDefaultButton(save);
+        root.setBorder(BorderFactory.createEmptyBorder(12, 12, 10, 12));
+        root.add(tabs, BorderLayout.CENTER);
+        root.add(Panels.actions(Buttons.secondary("Cancel", this::dispose), saveButton),
+                BorderLayout.SOUTH);
+        return root;
     }
 
-    private JPanel buildDetailsTab() {
-        JPanel details = new JPanel(new MigLayout(
-                "fillx, wrap 2, insets 18 20 18 20", "[150!][grow]"));
-        JLabel titleLabel = new JLabel("Quiz name");
-        titleLabel.setLabelFor(titleField);
-        details.add(titleLabel);
-        details.add(titleField, "growx, wrap");
+    private JPanel detailsTab() {
+        JPanel panel = form();
+        addField(panel, "Quiz name", titleField);
 
-        JLabel descriptionLabel = new JLabel("Description");
-        descriptionLabel.setLabelFor(descriptionField);
         descriptionField.setLineWrap(true);
         descriptionField.setWrapStyleWord(true);
-        JScrollPane descriptionScroll = new JScrollPane(descriptionField);
-        descriptionScroll.setPreferredSize(new Dimension(420, 92));
-        details.add(descriptionLabel, "top");
-        details.add(descriptionScroll, "growx, wrap");
+        JScrollPane descriptionScroll = Panels.scroll(descriptionField);
+        descriptionScroll.setPreferredSize(new Dimension(440, 96));
+        addBlock(panel, "Description", descriptionScroll);
 
-        JLabel subjectLabel = new JLabel("Subject");
-        subjectLabel.setLabelFor(subjectCombo);
-        details.add(subjectLabel);
-        details.add(subjectCombo, "growx, wrap");
-
-        JLabel feedbackLabel = new JLabel("Feedback");
-        feedbackLabel.setLabelFor(feedbackCombo);
-        details.add(feedbackLabel);
-        details.add(feedbackCombo, "growx, wrap");
-        details.add(Tasks.muted("Choose when answers and explanations are revealed."),
-                "skip 1, growx, wrap");
-        return details;
-    }
-
-    private JPanel buildAccessTab() {
-        JPanel access = new JPanel(new MigLayout(
-                "fillx, wrap 2, insets 18 20 18 20", "[150!][grow]"));
-        isPublicBox.setText("Allow guests to access this quiz");
-        isPublicBox.getAccessibleContext().setAccessibleDescription(
-                "When enabled, guests can see this quiz without signing in.");
-        access.add(new JLabel("Visibility"));
-        access.add(isPublicBox, "growx, wrap");
-
-        JLabel accessCodeLabel = new JLabel("Access code");
-        accessCodeLabel.setLabelFor(accessCodeField);
-        access.add(accessCodeLabel);
-        access.add(accessCodeField, "w 220!, wrap");
-        access.add(Tasks.muted("Leave blank if no code is required."), "skip 1, growx, wrap");
-
-        JLabel groupsLabel = new JLabel("Groups");
-        groupsLabel.setLabelFor(groupList);
-        access.add(groupsLabel, "top");
-        groupList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        groupList.getAccessibleContext().setAccessibleName("Groups assigned to this quiz");
-        JScrollPane groupScroll = new JScrollPane(groupList);
-        groupScroll.setPreferredSize(new Dimension(420, 260));
-        access.add(groupScroll, "grow, pushy, wrap");
-        access.add(Tasks.muted("Use Ctrl-click or Shift-click to select multiple groups."),
+        addField(panel, "Subject", subjectCombo);
+        addField(panel, "Feedback", feedbackCombo);
+        panel.add(Labels.small("Choose when answers and explanations are revealed."),
                 "skip 1, growx");
-        return access;
+        return panel;
     }
 
-    private JPanel buildContentTab() {
-        JPanel content = new JPanel(new MigLayout(
-                "fill, wrap 1, insets 12", "[grow]"));
-        JPanel jsonTools = new JPanel(new MigLayout("fillx, insets 0", "[][][grow]"));
-        JButton open = new JButton("Open .json file…");
-        open.addActionListener(e -> openFile());
-        JButton validate = new JButton("Validate");
-        validate.addActionListener(e -> validate(true));
-        jsonTools.add(open);
-        jsonTools.add(validate);
-        jsonTools.add(validationLabel, "growx");
-        content.add(jsonTools, "growx");
-        jsonArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+    private JPanel accessTab() {
+        JPanel panel = form();
+        publicBox.getAccessibleContext().setAccessibleDescription(
+                "When enabled, guests can see this quiz without signing in.");
+        panel.add(new JLabel("Visibility"));
+        panel.add(publicBox, "wrap");
+
+        addField(panel, "Access code", accessCodeField);
+        panel.add(Labels.small("Leave blank if no code is required."), "skip 1, growx");
+
+        groupList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        groupList.getAccessibleContext().setAccessibleName("Groups for this quiz");
+        JScrollPane groupScroll = Panels.scroll(groupList);
+        groupScroll.setPreferredSize(new Dimension(440, 300));
+        addBlock(panel, "Groups", groupScroll);
+        panel.add(Labels.small("Use Ctrl-click or Shift-click to select several groups."),
+                "skip 1, growx");
+        return panel;
+    }
+
+    private JPanel contentTab() {
+        JPanel panel = new JPanel(new MigLayout("fill, insets 12, wrap 1", "[grow]"));
+
+        JPanel tools = new JPanel(new MigLayout("insets 0, fillx", "[][][grow]"));
+        tools.add(Buttons.secondary("Open .json file…", this::openFile));
+        tools.add(Buttons.secondary("Validate", () -> validate(true)));
+        tools.add(validationLabel, "growx");
+        panel.add(tools, "growx");
+
+        jsonArea.setFont(Typography.mono(12f));
         jsonArea.setTabSize(2);
-        jsonArea.getAccessibleContext().setAccessibleName("Quiz content JSON");
+        jsonArea.getAccessibleContext().setAccessibleName("Quiz JSON");
         jsonArea.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
             public void insertUpdate(javax.swing.event.DocumentEvent e) {
                 validate(false);
             }
 
+            @Override
             public void removeUpdate(javax.swing.event.DocumentEvent e) {
                 validate(false);
             }
 
+            @Override
             public void changedUpdate(javax.swing.event.DocumentEvent e) {
                 validate(false);
             }
         });
+
         JList<String> errorList = new JList<>(errorModel);
-        errorList.setForeground(ThemeManager.danger());
-        errorList.setBorder(new EmptyBorder(4, 8, 4, 8));
-        errorList.setVisibleRowCount(-1);
-        errorList.getAccessibleContext().setAccessibleName("Quiz validation errors");
-        JScrollPane errorScroll = new JScrollPane(errorList);
+        errorList.setForeground(Palette.danger());
+        errorList.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        errorList.getAccessibleContext().setAccessibleName("Validation errors");
+        JScrollPane errorScroll = Panels.scroll(errorList);
         errorScroll.setPreferredSize(new Dimension(320, 110));
-        JSplitPane editorSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
-                new JScrollPane(jsonArea), errorScroll);
-        editorSplit.setResizeWeight(0.82);
-        editorSplit.setBorder(BorderFactory.createEmptyBorder());
-        content.add(editorSplit, "grow, pushy");
-        return content;
+
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                Panels.scroll(jsonArea), errorScroll);
+        split.setResizeWeight(0.82);
+        split.setBorder(BorderFactory.createEmptyBorder());
+        panel.add(split, "grow, pushy");
+        return panel;
+    }
+
+    private JPanel form() {
+        return new JPanel(new MigLayout("fillx, wrap 2, insets 16 18 16 18", "[150!][grow]"));
+    }
+
+    private void addField(JPanel panel, String label, JComponent field) {
+        JLabel caption = new JLabel(label);
+        caption.setLabelFor(field);
+        panel.add(caption);
+        panel.add(field, "growx, wrap");
+    }
+
+    private void addBlock(JPanel panel, String label, JComponent field) {
+        JLabel caption = new JLabel(label);
+        caption.setLabelFor(field);
+        panel.add(caption, "top");
+        panel.add(field, "growx, wrap");
+    }
+
+    private void installEscape() {
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "close");
+        getRootPane().getActionMap().put("close", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                dispose();
+            }
+        });
     }
 
     private void prefill() {
@@ -219,65 +257,61 @@ public final class QuizEditorDialog extends JDialog {
         descriptionField.setText(existing.row().description());
         feedbackCombo.setSelectedItem(existing.row().feedbackMode());
         accessCodeField.setText(existing.row().accessCode());
-        isPublicBox.setSelected(existing.row().isPublic());
-        // Pretty-print the stored JSON for editing.
+        publicBox.setSelected(existing.row().isPublic());
         try {
-            var node = com.kayde.quizrenderer.core.util.Json.mapper()
-                    .readTree(existing.jsonContent());
-            jsonArea.setText(com.kayde.quizrenderer.core.util.Json.mapper()
-                    .writerWithDefaultPrettyPrinter().writeValueAsString(node));
-        } catch (Exception e) {
+            var node = Json.mapper().readTree(existing.jsonContent());
+            jsonArea.setText(Json.mapper().writerWithDefaultPrettyPrinter()
+                    .writeValueAsString(node));
+        } catch (Exception error) {
             jsonArea.setText(existing.jsonContent());
         }
     }
 
     private void loadLookups() {
-        Tasks.run("Lookups", () -> new Object[]{new LookupDao().subjects(), new LookupDao().groupTree()},
-                data -> {
+        Tasks.run("Subjects and groups",
+                () -> new Lookups(new LookupDao().subjects(), new LookupDao().groupTree()),
+                lookups -> {
                     subjectCombo.removeAllItems();
                     subjectCombo.addItem(new SubjectItem("", "No subject"));
-                    @SuppressWarnings("unchecked")
-                    var subjects = (java.util.List<LookupDao.SubjectRow>) data[0];
-                    for (LookupDao.SubjectRow s : subjects) {
-                        subjectCombo.addItem(new SubjectItem(s.id(), s.name()));
-                        if (existing != null && s.id().equals(existing.row().subjectId())) {
+                    for (LookupDao.SubjectRow subject : lookups.subjects()) {
+                        subjectCombo.addItem(new SubjectItem(subject.id(), subject.name()));
+                        if (existing != null && subject.id().equals(existing.row().subjectId())) {
                             subjectCombo.setSelectedIndex(subjectCombo.getItemCount() - 1);
                         }
                     }
-                    groupModel.clear();
-                    @SuppressWarnings("unchecked")
-                    var tree = (java.util.List<LookupDao.GroupTreeNode>) data[1];
                     Set<String> selected = existing == null ? Set.of()
                             : new HashSet<>(existing.groups().stream()
                             .map(QuizDao.GroupRef::groupId).toList());
-                    for (LookupDao.GroupTreeNode n : tree) {
-                        GroupItem item = new GroupItem(n.group().id(), n.group().name(), n.depth());
-                        groupModel.addElement(item);
-                        if (selected.contains(n.group().id())) {
-                            groupList.addSelectionInterval(groupModel.size() - 1, groupModel.size() - 1);
+                    groupModel.clear();
+                    for (LookupDao.GroupTreeNode node : lookups.groups()) {
+                        groupModel.addElement(new GroupItem(node.group().id(),
+                                node.group().name(), node.depth()));
+                        if (selected.contains(node.group().id())) {
+                            groupList.addSelectionInterval(groupModel.size() - 1,
+                                    groupModel.size() - 1);
                         }
                     }
-                }, err -> validationLabel.setText("Could not load subjects/groups"));
+                },
+                error -> validationLabel.setText("Could not load subjects and groups"));
     }
 
     private void openFile() {
         JFileChooser chooser = new JFileChooser();
-        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("JSON quizzes", "json"));
-        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-            try {
-                jsonArea.setText(Files.readString(chooser.getSelectedFile().toPath(),
-                        StandardCharsets.UTF_8));
-                validate(true);
-            } catch (Exception e) {
-                JOptionPane.showMessageDialog(this, "Could not read file: " + e.getMessage(),
-                        "Open", JOptionPane.ERROR_MESSAGE);
-            }
+        chooser.setFileFilter(new FileNameExtensionFilter("JSON quiz files", "json"));
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        try {
+            jsonArea.setText(Files.readString(chooser.getSelectedFile().toPath(),
+                    StandardCharsets.UTF_8));
+            validate(true);
+        } catch (Exception error) {
+            Dialogs.error(this, "Open file", "Could not read the file: "
+                    + Dialogs.describe(error));
         }
     }
 
-    private QuizValidator.Result lastValidation;
-
-    private void validate(boolean loud) {
+    private void validate(boolean announce) {
         errorModel.clear();
         if (jsonArea.getText().isBlank()) {
             lastValidation = null;
@@ -286,79 +320,104 @@ public final class QuizEditorDialog extends JDialog {
         }
         lastValidation = QuizValidator.parseAndValidate(jsonArea.getText());
         if (lastValidation.ok()) {
-            validationLabel.setForeground(ThemeManager.success());
+            validationLabel.setForeground(Palette.success());
             validationLabel.setText("JSON is valid");
-            // Auto-fill the title if empty (web behaviour).
-            if (titleField.getText().isBlank()) {
-                try {
-                    var node = com.kayde.quizrenderer.core.util.Json.mapper().readTree(jsonArea.getText());
-                    String t = node.path("title").asText("");
-                    if (!t.isBlank()) titleField.setText(t);
-                } catch (Exception ignored) {
-                }
-            }
+            autoFillTitle();
         } else {
-            validationLabel.setForeground(ThemeManager.danger());
+            validationLabel.setForeground(Palette.danger());
             validationLabel.setText(lastValidation.errors().size() + " validation error(s)");
             lastValidation.errors().forEach(errorModel::addElement);
+            if (announce && !lastValidation.errors().isEmpty()) {
+                Dialogs.scrollable(this, "Validation", "The quiz JSON has problems:",
+                        String.join("\n", lastValidation.errors()));
+            }
+        }
+    }
+
+    private void autoFillTitle() {
+        if (!titleField.getText().isBlank()) {
+            return;
+        }
+        try {
+            String title = Json.mapper().readTree(jsonArea.getText()).path("title").asText("");
+            if (!title.isBlank()) {
+                titleField.setText(title);
+            }
+        } catch (Exception ignored) {
+            // Validation already passed; the title is simply absent.
         }
     }
 
     private void save() {
         if (titleField.getText().isBlank()) {
-            JOptionPane.showMessageDialog(this, "Title is required.", "Save", JOptionPane.ERROR_MESSAGE);
+            Dialogs.error(this, "Save quiz", "A quiz name is required.");
             return;
         }
-        validate(true);
+        validate(false);
         if (lastValidation == null || !lastValidation.ok()) {
-            JOptionPane.showMessageDialog(this, "Fix the quiz JSON before saving.",
-                    "Save", JOptionPane.ERROR_MESSAGE);
+            Dialogs.error(this, "Save quiz", "Fix the quiz JSON before saving.");
             return;
         }
-        // Persist with defaults applied, exactly like the web's Zod parse.
+
         String json;
         try {
-            QuizJson parsed = QuizJson.fromNode(com.kayde.quizrenderer.core.util.Json.mapper()
-                    .readTree(jsonArea.getText()));
+            QuizJson parsed = QuizJson.fromNode(Json.mapper().readTree(jsonArea.getText()));
             json = parsed.withDefaults().toJson();
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "JSON error: " + e.getMessage(), "Save", JOptionPane.ERROR_MESSAGE);
+        } catch (Exception error) {
+            Dialogs.error(this, "Save quiz", "The JSON could not be read: "
+                    + Dialogs.describe(error));
             return;
         }
-        SubjectItem subject = subjectCombo.getItemAt(subjectCombo.getSelectedIndex());
-        String subjectId = subject == null ? null : subject.id();
+
+        SubjectItem subject = (SubjectItem) subjectCombo.getSelectedItem();
+        String subjectId = subject == null || subject.id().isBlank() ? null : subject.id();
+        List<String> groupIds = selectedGroupIds();
+        saveButton.setEnabled(false);
 
         Tasks.run("Save quiz", () -> {
-            QuizMutations m = new QuizMutations();
+            QuizMutations mutations = new QuizMutations();
             if (editQuizId == null) {
-                return m.create(ctx.user().id(), new QuizMutations.CreateInput(
+                return mutations.create(ctx.user().id(), new QuizMutations.CreateInput(
                         titleField.getText().trim(),
                         descriptionField.getText().trim(),
-                        subjectId == null || subjectId.isBlank() ? null : subjectId,
+                        subjectId,
                         json,
                         (String) feedbackCombo.getSelectedItem(),
-                        isPublicBox.isSelected(),
+                        publicBox.isSelected(),
                         accessCodeField.getText(),
-                        selectedGroupIds(),
+                        groupIds,
                         null));
             }
-            m.update(editQuizId, new QuizMutations.UpdateInput(
+            mutations.update(editQuizId, new QuizMutations.UpdateInput(
                     titleField.getText().trim(),
                     descriptionField.getText().trim(),
-                    subjectId == null || subjectId.isBlank() ? null : subjectId,
+                    subjectId,
                     json,
                     (String) feedbackCombo.getSelectedItem(),
-                    isPublicBox.isSelected(),
+                    publicBox.isSelected(),
                     accessCodeField.getText(),
-                    selectedGroupIds()));
+                    groupIds));
             return editQuizId;
         }, quizId -> {
             dispose();
-            if (listener != null) listener.onSaved(quizId);
-        }, err -> JOptionPane.showMessageDialog(this, err.getMessage(), "Save", JOptionPane.ERROR_MESSAGE));
+            if (listener != null) {
+                listener.onSaved(quizId);
+            }
+        }, error -> {
+            saveButton.setEnabled(true);
+            Dialogs.error(this, "Save quiz", error);
+        });
     }
 
-    private java.util.List<String> selectedGroupIds() {
-        return groupList.getSelectedValuesList().stream().map(GroupItem::id).toList();
+    private List<String> selectedGroupIds() {
+        List<String> ids = new ArrayList<>();
+        for (GroupItem item : groupList.getSelectedValuesList()) {
+            ids.add(item.id());
+        }
+        return ids;
+    }
+
+    private record Lookups(List<LookupDao.SubjectRow> subjects,
+                           List<LookupDao.GroupTreeNode> groups) {
     }
 }

@@ -11,6 +11,10 @@ import java.nio.charset.StandardCharsets;
  */
 public final class PromptTemplates {
 
+    /** Bundled text read once per run; the prompt rebuilds on every edit. */
+    private static final java.util.Map<String, String> CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private PromptTemplates() {}
 
     public static String promptDocs() {
@@ -28,13 +32,12 @@ public final class PromptTemplates {
 
     public static String buildAIPrompt(String userPrompt, boolean includeCoverNotes,
                                        String coverNotesInstructions) {
-        String clean = (userPrompt == null || userPrompt.isBlank())
-                ? "Create a comprehensive 5-question quiz with a variety of question types."
-                : userPrompt.trim();
+        String clean = userPrompt == null ? "" : userPrompt.trim();
         String cover = includeCoverNotes ? coverNotesSection(coverNotesInstructions) : "";
+        String topicSection = clean.isEmpty() ? ""
+                : "=== QUIZ TOPIC / REQUIREMENTS ===\n" + clean + "\n\n";
         return "Please generate a quiz according to the following requirements:\n\n"
-                + "=== QUIZ TOPIC / REQUIREMENTS ===\n"
-                + clean + "\n\n"
+                + topicSection
                 + "=== OUTPUT INSTRUCTIONS & JSON SCHEMA ===\n"
                 + promptDocs() + cover;
     }
@@ -50,6 +53,10 @@ public final class PromptTemplates {
     }
 
     private static String resource(String path) {
+        return CACHE.computeIfAbsent(path, PromptTemplates::readResource);
+    }
+
+    private static String readResource(String path) {
         try (InputStream in = PromptTemplates.class.getResourceAsStream(path)) {
             if (in == null) throw new IOException("Missing resource " + path);
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);

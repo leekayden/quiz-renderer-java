@@ -1,62 +1,108 @@
 package com.kayde.quizrenderer.ui.views;
 
 import com.kayde.quizrenderer.core.db.LookupDao;
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.AppContext;
-import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.ui.Refreshable;
+import com.kayde.quizrenderer.ui.UiMetrics;
+import com.kayde.quizrenderer.ui.components.Buttons;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
+import com.kayde.quizrenderer.ui.components.Panels;
 import com.kayde.quizrenderer.ui.components.Tasks;
-import com.kayde.quizrenderer.ui.theme.ThemeManager;
+import com.kayde.quizrenderer.ui.shell.Navigator;
+import com.kayde.quizrenderer.ui.shell.View;
+import com.kayde.quizrenderer.ui.theme.Palette;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JSplitPane;
+import javax.swing.JTree;
+import javax.swing.KeyStroke;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
-import javax.swing.tree.TreePath;
-import java.awt.*;
+import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
-/** Hierarchical group browser with a native tree and a dedicated details pane. */
-public class GroupsView extends JPanel implements MainFrame.Refreshable {
+/** Curriculum hierarchy with a detail pane for the selected group. */
+public final class GroupsView extends JPanel implements Refreshable {
 
-    private final MainFrame frame;
-    private final AppContext ctx;
-    private final LookupDao lookupDao = new LookupDao();
-    private final JLabel summary = Tasks.muted(" ");
-    private final JLabel selectedName = Tasks.heading("Select a group", 16f);
-    private final JLabel description = Tasks.muted("Choose a group to view its details.");
-    private final JLabel quizCount = Tasks.muted(" ");
+    private final Navigator navigator;
+    private final LookupDao lookups = new LookupDao();
+    private final JLabel summary = Labels.description(" ");
+    private final JLabel selectedName = Labels.subtitle("Select a group");
+    private final JLabel quizCount = Labels.small(" ");
+    private final JLabel description = Labels.muted("Choose a group to see its description.");
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode("Groups");
     private final DefaultTreeModel treeModel = new DefaultTreeModel(root);
     private final JTree tree = new JTree(treeModel);
-    private final JButton browseButton = new JButton("Browse group quizzes");
+    private final JButton browse = Buttons.secondary(I18n.tr("groups.browse"), this::browseSelected);
+    private final CardLayout treeCards = new CardLayout();
+    private final JPanel treePane = new JPanel(treeCards);
+    private final JLabel treeMessage = Labels.muted(" ");
 
-    public GroupsView(MainFrame frame, AppContext ctx) {
-        this.frame = frame;
-        this.ctx = ctx;
-        setLayout(new MigLayout("fill, insets 24, wrap 1", "[grow]"));
+    public GroupsView(Navigator navigator, AppContext ctx) {
+        super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
+        this.navigator = navigator;
 
-        JPanel header = new JPanel(new BorderLayout(12, 0));
-        header.setOpaque(false);
-        JPanel heading = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
-        heading.setOpaque(false);
-        heading.add(Tasks.heading("Quiz groups", 20f), "growx");
-        heading.add(Tasks.muted("Browse the curriculum hierarchy and open a group's quizzes."),
-                "growx");
-        header.add(heading, BorderLayout.CENTER);
+        JComponent manage = null;
         if (ctx.isLoggedIn() && ctx.user().isAdmin()) {
-            JButton manage = new JButton("Manage groups");
-            manage.addActionListener(e -> frame.showView(MainFrame.View.ADMIN_GROUPS));
-            header.add(manage, BorderLayout.EAST);
+            manage = Buttons.secondary(I18n.tr("groups.manage"),
+                    () -> navigator.show(View.ADMIN_GROUPS));
         }
+        add(Panels.header(I18n.tr("groups.title"),
+                I18n.tr("groups.description"),
+                manage == null ? null : Panels.actions(manage)), "growx");
 
+        configureTree();
+        browse.setEnabled(false);
+
+        JPanel details = new JPanel(new MigLayout("fillx, wrap 1, insets 16", "[grow]"));
+        details.setBorder(BorderFactory.createLineBorder(Palette.border()));
+        description.setVerticalAlignment(JLabel.TOP);
+        details.add(selectedName, "growx");
+        details.add(quizCount, "growx, gaptop 4");
+        details.add(description, "growx, pushy, gaptop 12");
+        details.add(browse, "alignx left, gaptop 12");
+
+        treeMessage.setHorizontalAlignment(SwingConstants.CENTER);
+        JPanel placeholder = new JPanel(new MigLayout("fill, insets 24", "[grow]"));
+        placeholder.add(treeMessage, "alignx center, aligny center");
+        treePane.add(Panels.scroll(tree), "tree");
+        treePane.add(placeholder, "message");
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                Panels.bordered(treePane), details);
+        split.setResizeWeight(0.42);
+        split.setDividerLocation(360);
+        split.setContinuousLayout(true);
+        split.setBorder(BorderFactory.createEmptyBorder());
+
+        add(summary, "growx, gaptop " + UiMetrics.CONTROL_GAP);
+        add(split, "grow, pushy, gaptop " + UiMetrics.CONTROL_GAP);
+    }
+
+    private void configureTree() {
         tree.setRootVisible(false);
         tree.setShowsRootHandles(true);
-        tree.setRowHeight(26);
+        tree.setRowHeight(Math.round(
+                com.kayde.quizrenderer.ui.theme.Typography.base().getSize2D() + 14f));
         tree.getAccessibleContext().setAccessibleName("Quiz group hierarchy");
         tree.getAccessibleContext().setAccessibleDescription(
-                "Select a group to view its description and quiz count.");
+                "Select a group to see its description and quiz count.");
         tree.setCellRenderer(new DefaultTreeCellRenderer() {
             @Override
             public Component getTreeCellRendererComponent(JTree source, Object value,
@@ -64,8 +110,8 @@ public class GroupsView extends JPanel implements MainFrame.Refreshable {
                                                           boolean leaf, int row, boolean focus) {
                 super.getTreeCellRendererComponent(source, value, selected, expanded,
                         leaf, row, focus);
-                Object userObject = ((DefaultMutableTreeNode) value).getUserObject();
-                if (userObject instanceof LookupDao.GroupRow group) {
+                if (value instanceof DefaultMutableTreeNode node
+                        && node.getUserObject() instanceof LookupDao.GroupRow group) {
                     setText(group.name() + "  (" + group.quizCount() + ")");
                 }
                 return this;
@@ -81,113 +127,115 @@ public class GroupsView extends JPanel implements MainFrame.Refreshable {
             }
         });
         tree.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-                .put(KeyStroke.getKeyStroke("ENTER"), "browseSelectedGroup");
-        tree.getActionMap().put("browseSelectedGroup", new AbstractAction() {
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "browseGroup");
+        tree.getActionMap().put("browseGroup", new javax.swing.AbstractAction() {
             @Override
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 browseSelected();
             }
         });
-
-        JScrollPane treeScroll = new JScrollPane(tree);
-        treeScroll.setBorder(BorderFactory.createLineBorder(
-                UIManager.getColor("Component.borderColor")));
-        JPanel details = new JPanel(new MigLayout("fillx, wrap 1, insets 16", "[grow]"));
-        details.setBorder(BorderFactory.createLineBorder(
-                UIManager.getColor("Component.borderColor")));
-        description.setVerticalAlignment(SwingConstants.TOP);
-        browseButton.setEnabled(false);
-        browseButton.addActionListener(e -> browseSelected());
-        details.add(selectedName, "growx");
-        details.add(quizCount, "growx, gaptop 6");
-        details.add(description, "growx, pushy, gaptop 12");
-        details.add(browseButton, "alignx left, gaptop 12");
-
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, treeScroll, details);
-        split.setResizeWeight(0.42);
-        split.setDividerLocation(360);
-        split.setContinuousLayout(true);
-        split.setBorder(BorderFactory.createEmptyBorder());
-        add(header, "growx");
-        add(summary, "growx, gaptop 12");
-        add(split, "grow, pushy, gaptop 8");
+        tree.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "clearSelection");
+        tree.getActionMap().put("clearSelection", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                tree.clearSelection();
+            }
+        });
     }
 
     @Override
     public void refresh() {
         summary.setText("Loading groups…");
-        summary.setForeground(Tasks.muted(" ").getForeground());
+        treeCards.show(treePane, "tree");
         selectedName.setText("Loading groups…");
         quizCount.setText(" ");
         description.setText("Loading group details…");
-        browseButton.setEnabled(false);
-        tree.clearSelection();
+        browse.setEnabled(false);
         root.removeAllChildren();
         treeModel.reload();
-        Tasks.run("Groups", lookupDao::groupTree, nodes -> render(nodes),
-                err -> showError("Could not load groups: " + err.getMessage()));
+
+        Tasks.run("Groups", lookups::groupTree, this::render,
+                error -> {
+                    root.removeAllChildren();
+                    treeModel.reload();
+                    summary.setForeground(Palette.mutedText());
+                    summary.setText(" ");
+                    treeMessage.setForeground(Palette.danger());
+                    treeMessage.setText("Could not load groups: "
+                            + Dialogs.describe(error));
+                    treeCards.show(treePane, "message");
+                    selectedName.setText("Groups unavailable");
+                    description.setText("Check the connection and try again.");
+                    browse.setEnabled(false);
+                });
     }
 
     private void render(List<LookupDao.GroupTreeNode> nodes) {
+        if (nodes.isEmpty()) {
+            treeMessage.setForeground(Palette.mutedText());
+            treeMessage.setText("No groups yet.");
+            treeCards.show(treePane, "message");
+        } else {
+            treeCards.show(treePane, "tree");
+        }
         root.removeAllChildren();
-        java.util.Map<String, DefaultMutableTreeNode> nodesById = new java.util.LinkedHashMap<>();
-        for (LookupDao.GroupTreeNode n : nodes) {
-            DefaultMutableTreeNode node = new DefaultMutableTreeNode(n.group());
-            if (n.group().parentId() == null) {
-                root.add(node);
+        Map<String, DefaultMutableTreeNode> byId = new LinkedHashMap<>();
+        for (LookupDao.GroupTreeNode node : nodes) {
+            DefaultMutableTreeNode swingNode = new DefaultMutableTreeNode(node.group());
+            if (node.group().parentId() == null) {
+                root.add(swingNode);
             } else {
-                DefaultMutableTreeNode parent = nodesById.get(n.group().parentId());
-                if (parent == null) continue;
-                parent.add(node);
+                DefaultMutableTreeNode parent = byId.get(node.group().parentId());
+                if (parent == null) {
+                    continue;
+                }
+                parent.add(swingNode);
             }
-            nodesById.put(n.group().id(), node);
+            byId.put(node.group().id(), swingNode);
         }
         treeModel.reload();
-        summary.setForeground(Tasks.muted(" ").getForeground());
-        summary.setText(nodes.size() + (nodes.size() == 1 ? " group" : " groups"));
+        summary.setForeground(Palette.mutedText());
+        summary.setText(Labels.plural(nodes.size(), "group", "groups"));
+
         if (nodes.isEmpty()) {
             selectedName.setText("No groups defined");
             quizCount.setText(" ");
-            description.setText("Groups will appear here when they are available.");
-        } else {
-            for (int row = 0; row < tree.getRowCount(); row++) {
-                tree.expandRow(row);
-            }
-            tree.setSelectionRow(0);
+            description.setText("Groups appear here when they are created.");
+            return;
         }
+        for (int row = 0; row < tree.getRowCount(); row++) {
+            tree.expandRow(row);
+        }
+        tree.setSelectionRow(0);
     }
 
     private void updateDetails() {
-        Object selected = tree.getLastSelectedPathComponent();
-        if (!(selected instanceof DefaultMutableTreeNode node)
-                || !(node.getUserObject() instanceof LookupDao.GroupRow group)) {
-            browseButton.setEnabled(false);
+        LookupDao.GroupRow group = selectedGroup();
+        if (group == null) {
+            browse.setEnabled(false);
             return;
         }
         selectedName.setText(group.name());
-        quizCount.setText(group.quizCount() + (group.quizCount() == 1
-                ? " quiz" : " quizzes"));
+        quizCount.setText(Labels.plural(group.quizCount(), "quiz", "quizzes"));
         description.setText(group.description() == null || group.description().isBlank()
                 ? "No description provided." : group.description());
-        browseButton.setEnabled(true);
+        browse.setEnabled(true);
     }
 
-    private void browseSelected() {
+    private LookupDao.GroupRow selectedGroup() {
         Object selected = tree.getLastSelectedPathComponent();
         if (selected instanceof DefaultMutableTreeNode node
                 && node.getUserObject() instanceof LookupDao.GroupRow group) {
-            frame.showQuizzesFiltered(null, group.id());
+            return group;
         }
+        return null;
     }
 
-    private void showError(String message) {
-        root.removeAllChildren();
-        treeModel.reload();
-        summary.setText(message);
-        summary.setForeground(ThemeManager.danger());
-        selectedName.setText("Groups unavailable");
-        quizCount.setText(" ");
-        description.setText("Check the connection and try again.");
-        browseButton.setEnabled(false);
+    private void browseSelected() {
+        LookupDao.GroupRow group = selectedGroup();
+        if (group != null) {
+            navigator.showQuizzesFiltered(null, group.id());
+        }
     }
 }

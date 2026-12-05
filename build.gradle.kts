@@ -18,7 +18,7 @@ java {
     }
 }
 
-val flatlafVersion = "3.5.4"
+val flatlafVersion = "3.8"
 val jacksonVersion = "2.18.2"
 
 dependencies {
@@ -65,9 +65,19 @@ tasks.withType<Jar>().configureEach {
 // ── Packaging ────────────────────────────────────────────────────────────────
 // Fat JAR:     gradlew shadowJar  → build/libs/quiz-renderer-java-<v>-all.jar
 //              java -jar build/libs/quiz-renderer-java-<v>-all.jar
-// Installer:   gradlew jpackageInstaller → build/installer/quiz-renderer-java-<v>.exe
+// App image:   gradlew appUpdateZip → build/distributions/quiz-renderer-java-<v>-windows-x64.zip
+//              (that archive is what the in-app updater downloads)
+// Installer:   gradlew jpackageInstaller → build/installer/Quiz Renderer-<v>.msi
+//
+// jpackage comes from the Java 21 toolchain, not from PATH: a machine can have
+// an older JDK first on PATH, and jpackage only packages for its own version.
+// The MSI is a per-user install (like VS Code), which is what lets the in-app
+// updater replace files without a UAC prompt.
 val jpackageInput = layout.buildDirectory.dir("jpackage-input")
 val appImageDirectory = layout.buildDirectory.dir("app-image")
+val jpackageExecutable = javaToolchains.launcherFor {
+    languageVersion.set(JavaLanguageVersion.of(21))
+}.map { it.metadata.installationPath.file("bin/jpackage.exe").asFile.absolutePath }
 
 tasks.register<Copy>("prepareJpackageInput") {
     dependsOn(tasks.named("shadowJar"))
@@ -90,13 +100,16 @@ tasks.register<Exec>("jpackageAppImage") {
         val jarName = input.listFiles()?.firstOrNull { it.extension == "jar" }?.name
             ?: throw GradleException("fat jar not found in $input")
         commandLine(
-            "jpackage",
+            jpackageExecutable.get(),
             "--type", "app-image",
-            "--name", "quiz-renderer-java",
+            "--name", "Quiz Renderer",
             "--app-version", version.toString(),
+            "--description", "Quiz Renderer desktop client",
+            "--vendor", "Kayde",
             "--input", input.absolutePath,
             "--main-jar", jarName,
             "--main-class", application.mainClass.get(),
+            "--jlink-options", "--strip-debug --no-man-pages --no-header-files",
             "--dest", dest.absolutePath
         )
     }
@@ -106,7 +119,7 @@ tasks.register<Zip>("appUpdateZip") {
     dependsOn("jpackageAppImage")
     group = "distribution"
     description = "Creates the Windows app-image archive consumed by the in-app updater."
-    from(appImageDirectory.map { it.dir("quiz-renderer-java") })
+    from(appImageDirectory.map { it.dir("Quiz Renderer") })
     archiveFileName.set("quiz-renderer-java-${project.version}-windows-x64.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
     isPreserveFileTimestamps = false
@@ -124,18 +137,22 @@ tasks.register<Exec>("jpackageInstaller") {
         val jarName = input.listFiles()?.firstOrNull { it.extension == "jar" }?.name
             ?: throw GradleException("fat jar not found in $input")
         commandLine(
-            "jpackage",
-            "--type", "exe",
-            "--name", "quiz-renderer-java",
+            jpackageExecutable.get(),
+            "--type", "msi",
+            "--name", "Quiz Renderer",
             "--app-version", version.toString(),
+            "--description", "Quiz Renderer desktop client",
+            "--vendor", "Kayde",
             "--input", input.absolutePath,
             "--main-jar", jarName,
             "--main-class", application.mainClass.get(),
+            "--jlink-options", "--strip-debug --no-man-pages --no-header-files",
             "--dest", dest.absolutePath,
             "--win-dir-chooser",
             "--win-menu",
+            "--win-menu-group", "Quiz Renderer",
             "--win-shortcut",
-            "--win-console"
+            "--win-per-user-install"
         )
     }
 }

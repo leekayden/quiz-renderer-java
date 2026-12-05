@@ -2,42 +2,64 @@ package com.kayde.quizrenderer.ui.views;
 
 import com.kayde.quizrenderer.core.db.LookupDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
+import com.kayde.quizrenderer.core.db.QuizMutations;
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.quiz.Expiry;
 import com.kayde.quizrenderer.ui.AppContext;
-import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.ui.Refreshable;
 import com.kayde.quizrenderer.ui.UiMetrics;
+import com.kayde.quizrenderer.ui.components.Buttons;
+import com.kayde.quizrenderer.ui.components.Columns;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
+import com.kayde.quizrenderer.ui.components.Pager;
+import com.kayde.quizrenderer.ui.components.Panels;
+import com.kayde.quizrenderer.ui.components.TableRenderers;
+import com.kayde.quizrenderer.ui.components.TableView;
 import com.kayde.quizrenderer.ui.components.Tasks;
-import com.kayde.quizrenderer.ui.theme.ThemeManager;
+import com.kayde.quizrenderer.ui.shell.Navigator;
+import com.kayde.quizrenderer.ui.theme.Palette;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
-import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
-import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.KeyStroke;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 
-/** Desktop quiz library with native table navigation, filtering, and paging. */
-public class QuizzesView extends JPanel implements MainFrame.Refreshable {
+/**
+ * Quiz library: status tabs with counts, search, subject filter, paging,
+ * multi-selection, CRUD actions, and expiry/restore.
+ */
+public final class QuizzesView extends JPanel implements Refreshable {
 
     private static final int PAGE_SIZE = 20;
 
-    private final MainFrame frame;
+    private final Navigator navigator;
     private final AppContext ctx;
-    private final QuizDao quizDao = new QuizDao();
-    private final LookupDao lookupDao = new LookupDao();
-    private final QuizTableModel tableModel = new QuizTableModel();
-    private final JTable quizTable = new JTable(tableModel);
+    private final QuizDao quizzes = new QuizDao();
+    private final LookupDao lookups = new LookupDao();
+
+    private final JLabel subtitle = Labels.description(" ");
     private final JComboBox<StatusOption> statusCombo = new JComboBox<>();
-    private final JTextField searchField = new JTextField(22);
-    private final JComboBox<SubjectItem> subjectCombo = new JComboBox<>();
-    private final JLabel subtitle = Tasks.muted(" ");
-    private final JLabel emptyState = Tasks.muted(" ");
-    private final JPanel resultsPanel = new JPanel(new CardLayout());
-    private final CardLayout resultsCards = (CardLayout) resultsPanel.getLayout();
-    private final JPanel pager = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
-    private final JButton openButton = new JButton("Open quiz");
+    private final JComboBox<SubjectOption> subjectCombo = new JComboBox<>();
+    private final JTextField searchField = new JTextField(20);
+    private final TableView<QuizDao.QuizRow> table;
+    private final Pager pager = new Pager(this::goToPage);
+    private final JButton openButton;
+    private final JButton editButton;
+    private final JButton expireButton;
+    private final JButton restoreButton;
+    private final JButton deleteButton;
+    private final JButton newQuizButton;
 
     private QuizDao.Status status = QuizDao.Status.ACTIVE;
     private int page = 1;
@@ -46,164 +68,139 @@ public class QuizzesView extends JPanel implements MainFrame.Refreshable {
     private String pendingGroupId;
     private boolean updatingStatusOptions;
 
-    private record SubjectItem(String id, String label) {
+    /** Counts stay unknown until the first fetch returns; {@code null} hides them. */
+    record StatusOption(QuizDao.Status status, Long count) {
+        @Override
+        public String toString() {
+            String key = "quizzes.status." + status.name().toLowerCase(Locale.ROOT);
+            String name = I18n.tr(key);
+            return count == null ? name : name + " (" + count + ")";
+        }
+    }
+
+    private record SubjectOption(String id, String label) {
         @Override
         public String toString() {
             return label;
         }
     }
 
-    private record StatusOption(QuizDao.Status status, long count) {
-        @Override
-        public String toString() {
-            String label = status.name().charAt(0)
-                    + status.name().substring(1).toLowerCase();
-            return label + " (" + count + ")";
-        }
-    }
-
-    public QuizzesView(MainFrame frame, AppContext ctx) {
-        this.frame = frame;
+    public QuizzesView(Navigator navigator, AppContext ctx) {
+        super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
+        this.navigator = navigator;
         this.ctx = ctx;
-        setLayout(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
+
+        table = TableView.of(I18n.tr("quizzes.title"),
+                        Columns.text(I18n.tr("quizzes.col.quiz"), 340, QuizDao.QuizRow::title),
+                        Columns.text(I18n.tr("quizzes.col.subject"), 140, row -> row.subjectName() == null
+                                ? null : row.subjectName()),
+                        Columns.number(I18n.tr("quizzes.col.questions"), 90, QuizDao.QuizRow::questionCount),
+                        Columns.text(I18n.tr("quizzes.col.feedback"), 100, row -> row.feedbackMode() == null
+                                ? null : row.feedbackMode().toLowerCase(Locale.ROOT)),
+                        Columns.of(I18n.tr("quizzes.col.expiry"), 140, String.class, row -> row.expiresAt() == null
+                                ? null : row.expiresAt(), TableRenderers.date(
+                                java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))),
+                        Columns.text(I18n.tr("quizzes.col.access"), 110, row -> row.accessCode() != null
+                                ? I18n.tr("quizzes.access.code")
+                                : row.isPublic() ? I18n.tr("quizzes.access.public")
+                                : I18n.tr("quizzes.access.private")))
+                .multiSelect();
+        table.onActivate(row -> navigator.openQuizDetail(row.id()));
+        table.setEmptyText(I18n.tr("quizzes.empty.loading"));
+        table.table().getAccessibleContext().setAccessibleDescription(
+                "Select a quiz and press Enter, or use Open quiz. Press Escape to clear selection.");
+
+        openButton = table.openButton(I18n.tr("quizzes.action.open"));
+        editButton = Buttons.secondary(I18n.tr("quizzes.action.edit"), this::editSelected);
+        expireButton = Buttons.secondary(I18n.tr("quizzes.action.expire"), this::expireSelected);
+        restoreButton = Buttons.secondary(I18n.tr("quizzes.action.restore"), this::restoreSelected);
+        deleteButton = Buttons.secondary(I18n.tr("quizzes.action.delete"), this::deleteSelected);
+        newQuizButton = Buttons.secondary(I18n.tr("quizzes.action.new"), this::newQuiz);
+
+        editButton.setEnabled(false);
+        expireButton.setEnabled(false);
+        restoreButton.setEnabled(false);
+        deleteButton.setEnabled(false);
+        newQuizButton.setEnabled(ctx.isLoggedIn());
+        newQuizButton.setToolTipText(ctx.isLoggedIn()
+                ? "Create a quiz (Ctrl+N)" : "Sign in to create a quiz");
+
+        table.onMultiSelection(this::updateActionStates);
+
         buildUi();
     }
 
-    /** Navigation hook: open the quizzes view pre-filtered. */
-    public void presetFilter(String subjectId, String groupId) {
-        pendingSubjectId = subjectId;
-        pendingGroupId = groupId;
-        page = 1;
+    private void buildUi() {
+        JPanel header = Panels.header(I18n.tr("quizzes.title"),
+                I18n.tr("quizzes.description"),
+                Panels.actions(openButton, editButton, expireButton, restoreButton, deleteButton,
+                        newQuizButton));
+        add(header, "growx");
+        add(buildFilterBar(), "growx, gaptop " + UiMetrics.SECTION_GAP);
+        add(table, "grow, pushy");
+        add(pager, "growx, gaptop " + UiMetrics.CONTROL_GAP);
+        add(subtitle, "growx, gaptop " + UiMetrics.CONTROL_GAP);
     }
 
-    private void buildUi() {
-        JPanel header = new JPanel(new BorderLayout(12, 0));
-        header.setOpaque(false);
-        JPanel heading = new JPanel(new MigLayout("insets 0, wrap 1", "[grow]"));
-        heading.setOpaque(false);
-        heading.add(Tasks.heading("Quiz library", 20f), "growx");
-        heading.add(subtitle, "growx");
-        header.add(heading, BorderLayout.CENTER);
-
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiMetrics.CONTROL_GAP, 0));
-        actions.setOpaque(false);
-        openButton.setEnabled(false);
-        openButton.addActionListener(e -> openSelected());
-        actions.add(openButton);
-        JButton newQuiz = new JButton("New quiz");
-        newQuiz.setEnabled(ctx.isLoggedIn());
-        newQuiz.setToolTipText(ctx.isLoggedIn()
-                ? "Create a quiz" : "Sign in to create a quiz");
-        newQuiz.addActionListener(e ->
-                QuizEditorDialog.openNew(frame, ctx, id -> frame.openQuizDetail(id)));
-        actions.add(newQuiz);
-        header.add(actions, BorderLayout.EAST);
-
-        JToolBar filters = new JToolBar();
-        filters.setFloatable(false);
-        filters.setRollover(true);
-        filters.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0,
-                        UIManager.getColor("Component.borderColor")),
-                BorderFactory.createEmptyBorder(5, 0, 7, 0)));
+    private JPanel buildFilterBar() {
+        JPanel bar = new JPanel(new MigLayout("insets 0 0 8 0, fillx", "[]6[]12[]6[grow]6[]6[]"));
+        bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Palette.border()));
 
         for (QuizDao.Status option : QuizDao.Status.values()) {
-            statusCombo.addItem(new StatusOption(option, 0));
+            statusCombo.addItem(new StatusOption(option, null));
         }
         statusCombo.setSelectedIndex(0);
-        statusCombo.getAccessibleContext().setAccessibleName("Quiz status filter");
+        Buttons.describe(statusCombo, "Status filter", "Show active, archived or external quizzes");
         statusCombo.addActionListener(e -> {
             StatusOption selected = (StatusOption) statusCombo.getSelectedItem();
-            if (selected == null || updatingStatusOptions || selected.status() == status) return;
+            if (selected == null || updatingStatusOptions || selected.status() == status) {
+                return;
+            }
             status = selected.status();
             page = 1;
             reload();
         });
 
-        filters.add(new JLabel("Status"));
-        filters.add(Box.createHorizontalStrut(6));
-        filters.add(statusCombo);
-        filters.addSeparator();
-        searchField.getAccessibleContext().setAccessibleName("Search quiz titles");
-        searchField.putClientProperty("JTextField.placeholder", "Search quiz titles");
-        searchField.setToolTipText("Enter a title or part of a title");
-        searchField.addActionListener(e -> applyFilters());
-        filters.add(searchField);
-        filters.add(Box.createHorizontalStrut(6));
-
-        subjectCombo.addItem(new SubjectItem("", "All subjects"));
-        subjectCombo.getAccessibleContext().setAccessibleName("Filter by subject");
-        filters.add(subjectCombo);
-        JButton apply = new JButton("Apply");
-        apply.addActionListener(e -> applyFilters());
-        filters.add(apply);
-        JButton clear = new JButton("Clear");
-        clear.addActionListener(e -> {
-            searchField.setText("");
-            subjectCombo.setSelectedIndex(0);
-            pendingSubjectId = null;
-            pendingGroupId = null;
+        searchField.putClientProperty("JTextField.placeholder",
+                I18n.tr("quizzes.filter.searchPlaceholder"));
+        searchField.setToolTipText(I18n.tr("quizzes.filter.searchTooltip"));
+        Buttons.describe(searchField, "Search quiz titles", "Filter the list by title");
+        searchField.addActionListener(e -> {
             page = 1;
             reload();
         });
-        filters.add(clear);
-
-        quizTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        quizTable.setAutoCreateRowSorter(true);
-        quizTable.setFillsViewportHeight(true);
-        quizTable.setRowHeight(Math.max(28, quizTable.getRowHeight()));
-        quizTable.getAccessibleContext().setAccessibleName("Quiz library results");
-        quizTable.getAccessibleContext().setAccessibleDescription(
-                "Select a quiz and press Enter or activate Open quiz to view it.");
-        quizTable.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) {
-                openButton.setEnabled(quizTable.getSelectedRow() >= 0);
-            }
-        });
-        quizTable.addMouseListener(new MouseAdapter() {
+        searchField.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+                "clearSearch");
+        searchField.getActionMap().put("clearSearch", new javax.swing.AbstractAction() {
             @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
-                    openSelected();
+            public void actionPerformed(ActionEvent e) {
+                if (searchField.getText().isEmpty()) {
+                    table.clearSelection();
+                    return;
                 }
+                searchField.setText("");
+                page = 1;
+                reload();
             }
         });
-        quizTable.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-                .put(KeyStroke.getKeyStroke("ENTER"), "openSelectedQuiz");
-        quizTable.getActionMap().put("openSelectedQuiz", new AbstractAction() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent e) {
-                openSelected();
-            }
+
+        subjectCombo.addItem(new SubjectOption("", I18n.tr("quizzes.filter.allSubjects")));
+        Buttons.describe(subjectCombo, "Subject filter", "Narrow the list to one subject");
+        subjectCombo.addActionListener(e -> {
+            page = 1;
+            reload();
         });
-        configureColumns();
 
-        JScrollPane tableScroll = new JScrollPane(quizTable);
-        tableScroll.setBorder(BorderFactory.createLineBorder(
-                UIManager.getColor("Component.borderColor")));
-        emptyState.setHorizontalAlignment(SwingConstants.CENTER);
-        JPanel emptyPanel = new JPanel(new BorderLayout());
-        emptyPanel.add(emptyState, BorderLayout.CENTER);
-        resultsPanel.add(tableScroll, "table");
-        resultsPanel.add(emptyPanel, "empty");
+        JButton clear = Buttons.secondary(I18n.tr("quizzes.filter.clear"), this::clearFilters);
+        clear.setToolTipText(I18n.tr("quizzes.filter.clearTooltip"));
 
-        add(header, "growx");
-        add(filters, "growx");
-        add(resultsPanel, "grow, pushy, gaptop " + UiMetrics.SECTION_GAP);
-        add(pager, "growx, gaptop " + UiMetrics.CONTROL_GAP);
-    }
-
-    private void configureColumns() {
-        quizTable.getColumnModel().getColumn(0).setPreferredWidth(380);
-        quizTable.getColumnModel().getColumn(1).setPreferredWidth(150);
-        quizTable.getColumnModel().getColumn(2).setPreferredWidth(90);
-        quizTable.getColumnModel().getColumn(3).setPreferredWidth(120);
-        quizTable.getColumnModel().getColumn(4).setPreferredWidth(140);
-        quizTable.getColumnModel().getColumn(5).setPreferredWidth(120);
-
-        DefaultTableCellRenderer numberRenderer = new DefaultTableCellRenderer();
-        numberRenderer.setHorizontalAlignment(SwingConstants.RIGHT);
-        quizTable.getColumnModel().getColumn(2).setCellRenderer(numberRenderer);
+        bar.add(Labels.small(I18n.tr("quizzes.filter.status")));
+        bar.add(statusCombo);
+        bar.add(Labels.small(I18n.tr("quizzes.filter.search")));
+        bar.add(searchField, "growx, width 240:320");
+        bar.add(subjectCombo, "width 180!");
+        bar.add(clear);
+        return bar;
     }
 
     @Override
@@ -212,195 +209,280 @@ public class QuizzesView extends JPanel implements MainFrame.Refreshable {
         reload();
     }
 
-    private void loadSubjects() {
-        Tasks.run("Subjects", lookupDao::subjects, subjects -> {
-            subjectCombo.removeAllItems();
-            subjectCombo.addItem(new SubjectItem("", "All subjects"));
-            int pendingIndex = -1;
-            for (LookupDao.SubjectRow subject : subjects) {
-                subjectCombo.addItem(new SubjectItem(subject.id(),
-                        subject.name() + " (" + subject.quizCount() + ")"));
-                if (subject.id().equals(pendingSubjectId)) {
-                    pendingIndex = subjectCombo.getItemCount() - 1;
-                }
-            }
-            if (pendingIndex >= 0) {
-                subjectCombo.setSelectedIndex(pendingIndex);
-                reload();
-            }
-        }, err -> subtitle.setText("Could not load subjects: " + err.getMessage()));
+    /** Entry point for "browse this subject / group" navigation. */
+    public void applyFilter(String subjectId, String groupId) {
+        pendingSubjectId = subjectId == null || subjectId.isBlank() ? null : subjectId;
+        pendingGroupId = groupId == null || groupId.isBlank() ? null : groupId;
+        page = 1;
+        selectPendingSubject();
+        reload();
     }
 
-    private void applyFilters() {
-        SubjectItem selected = (SubjectItem) subjectCombo.getSelectedItem();
-        pendingSubjectId = selected == null || selected.id().isBlank() ? null : selected.id();
+    private void goToPage(int target) {
+        page = target;
+        reload();
+    }
+
+    private void loadSubjects() {
+        Tasks.run("Subjects", lookups::subjects, subjects -> {
+            Object selected = subjectCombo.getSelectedItem();
+            String previous = selected instanceof SubjectOption option ? option.id() : "";
+            subjectCombo.removeAllItems();
+            subjectCombo.addItem(new SubjectOption("", I18n.tr("quizzes.filter.allSubjects")));
+            for (LookupDao.SubjectRow subject : subjects) {
+                subjectCombo.addItem(new SubjectOption(subject.id(),
+                        subject.name() + " (" + subject.quizCount() + ")"));
+            }
+            if (pendingSubjectId != null) {
+                selectPendingSubject();
+            } else {
+                selectSubject(previous);
+            }
+        }, error -> subtitle.setText("Could not load subjects: " + Dialogs.describe(error)));
+    }
+
+    private void selectPendingSubject() {
+        if (pendingSubjectId == null) {
+            return;
+        }
+        for (int i = 0; i < subjectCombo.getItemCount(); i++) {
+            if (pendingSubjectId.equals(subjectCombo.getItemAt(i).id())) {
+                subjectCombo.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
+    private void selectSubject(String subjectId) {
+        for (int i = 0; i < subjectCombo.getItemCount(); i++) {
+            if (subjectCombo.getItemAt(i).id().equals(subjectId == null ? "" : subjectId)) {
+                subjectCombo.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
+    private void clearFilters() {
+        pendingSubjectId = null;
+        pendingGroupId = null;
+        searchField.setText("");
+        if (subjectCombo.getItemCount() > 0) {
+            subjectCombo.setSelectedIndex(0);
+        }
         page = 1;
         reload();
     }
 
     private void reload() {
-        SubjectItem selected = (SubjectItem) subjectCombo.getSelectedItem();
-        String subjectId = selected == null ? null : selected.id();
-        if ((subjectId == null || subjectId.isBlank()) && pendingSubjectId != null) {
-            subjectId = pendingSubjectId;
-        }
-        final String subjectFilter = subjectId == null || subjectId.isBlank() ? null : subjectId;
-        String searchText = searchField.getText().trim();
-        final String searchFilter = searchText.isEmpty() ? null : searchText;
-        final String groupFilter = pendingGroupId;
-        final QuizDao.Status statusFilter = status;
-        boolean guest = !ctx.isLoggedIn();
-        QuizDao.Filters filters = new QuizDao.Filters(
-                subjectFilter,
-                groupFilter,
-                searchFilter,
-                statusFilter,
-                page,
-                PAGE_SIZE,
-                guest);
+        SubjectOption subject = (SubjectOption) subjectCombo.getSelectedItem();
+        String selectedSubject = subject == null || subject.id().isBlank() ? null : subject.id();
+        String subjectFilter = selectedSubject != null ? selectedSubject : pendingSubjectId;
+        String search = searchField.getText().trim();
+        QuizDao.Filters filters = new QuizDao.Filters(subjectFilter, pendingGroupId,
+                search.isEmpty() ? null : search, status, page, PAGE_SIZE, !ctx.isLoggedIn());
 
-        subtitle.setText("Loading quizzes…");
-        Tasks.run("Quizzes", () -> {
-            QuizDao.Page result = quizDao.page(filters);
-            QuizDao.Counts counts = quizDao.counts(subjectFilter, groupFilter, searchFilter, guest);
-            return new Object[]{result, counts};
-        }, data -> {
-            QuizDao.Page result = (QuizDao.Page) data[0];
-            QuizDao.Counts counts = (QuizDao.Counts) data[1];
-            total = result.total();
-            render(result.rows(), counts);
-        }, err -> showEmpty("Could not load quizzes: " + err.getMessage(), true));
+        subtitle.setText(I18n.tr("quizzes.empty.loading"));
+        table.setLoading(I18n.tr("quizzes.empty.loading"));
+        Tasks.run("Quizzes", () -> new Result(quizzes.page(filters),
+                        quizzes.counts(subjectFilter, pendingGroupId,
+                                search.isEmpty() ? null : search, !ctx.isLoggedIn())),
+                result -> render(result.page(), result.counts()),
+                error -> {
+                    table.setMessage("Could not load quizzes: " + Dialogs.describe(error));
+                    subtitle.setText(" ");
+                    pager.setVisible(false);
+                });
     }
 
-    private void render(List<QuizDao.QuizRow> rows, QuizDao.Counts counts) {
+    private void render(QuizDao.Page result, QuizDao.Counts counts) {
         updateStatusOptions(counts);
-        subtitle.setText(total + (total == 1 ? " quiz" : " quizzes")
-                + " · " + counts.active() + " active · " + counts.archived() + " archived");
-        tableModel.setRows(rows);
-
-        if (rows.isEmpty()) {
-            String message = switch (status) {
-                case ARCHIVED -> "No archived quizzes.";
-                case EXTERNAL -> "No external quizzes have been added.";
-                default -> "No quizzes match these filters.";
-            };
-            showEmpty(message, false);
-        } else {
-            resultsCards.show(resultsPanel, "table");
+        total = result.total();
+        subtitle.setText(I18n.tr("quizzes.summary",
+                Labels.plural(total, "quiz", "quizzes"),
+                counts.active(), counts.archived()));
+        table.setRows(result.rows());
+        if (result.rows().isEmpty()) {
+            table.setEmptyText(switch (status) {
+                case ARCHIVED -> I18n.tr("quizzes.empty.archived");
+                case EXTERNAL -> I18n.tr("quizzes.empty.external");
+                default -> I18n.tr("quizzes.empty.default");
+            });
+            table.setEmptyAction(ctx.isLoggedIn() ? I18n.tr("quizzes.action.new") : null,
+                    ctx.isLoggedIn() ? this::newQuiz : null);
         }
-
-        renderPager();
-        openButton.setEnabled(false);
-        quizTable.clearSelection();
+        pager.update(page, PAGE_SIZE, total);
+        updateActionStates(table.selectedRows());
     }
 
     private void updateStatusOptions(QuizDao.Counts counts) {
         updatingStatusOptions = true;
-        statusCombo.removeAllItems();
-        statusCombo.addItem(new StatusOption(QuizDao.Status.ACTIVE, counts.active()));
-        statusCombo.addItem(new StatusOption(QuizDao.Status.ARCHIVED, counts.archived()));
-        statusCombo.addItem(new StatusOption(QuizDao.Status.EXTERNAL, counts.external()));
-        for (int i = 0; i < statusCombo.getItemCount(); i++) {
-            if (statusCombo.getItemAt(i).status() == status) {
-                statusCombo.setSelectedIndex(i);
-                break;
+        try {
+            statusCombo.removeAllItems();
+            statusCombo.addItem(new StatusOption(QuizDao.Status.ACTIVE, counts.active()));
+            statusCombo.addItem(new StatusOption(QuizDao.Status.ARCHIVED, counts.archived()));
+            statusCombo.addItem(new StatusOption(QuizDao.Status.EXTERNAL, counts.external()));
+            for (int i = 0; i < statusCombo.getItemCount(); i++) {
+                if (statusCombo.getItemAt(i).status() == status) {
+                    statusCombo.setSelectedIndex(i);
+                    break;
+                }
             }
+        } finally {
+            updatingStatusOptions = false;
         }
-        updatingStatusOptions = false;
     }
 
-    private void showEmpty(String message, boolean error) {
-        tableModel.setRows(List.of());
-        emptyState.setText(message);
-        emptyState.setForeground(error ? ThemeManager.danger() : ThemeManager.mutedFg());
-        resultsCards.show(resultsPanel, "empty");
-        pager.removeAll();
-        pager.revalidate();
-        pager.repaint();
+    private void updateActionStates(List<QuizDao.QuizRow> selected) {
+        boolean anySelected = selected != null && !selected.isEmpty();
+        boolean allManageable = anySelected && selected.stream()
+                .allMatch(row -> QuizDao.canManage(ctx.user(), row));
+        boolean allActive = anySelected && selected.stream()
+                .allMatch(row -> !Expiry.isExpired(row.expiresAt()));
+        boolean allExpired = anySelected && selected.stream()
+                .allMatch(row -> Expiry.isExpired(row.expiresAt()));
+
+        editButton.setEnabled(selected != null && selected.size() == 1
+                && allManageable && allActive);
+        expireButton.setEnabled(allManageable && allActive);
+        restoreButton.setEnabled(allManageable && allExpired);
+        deleteButton.setEnabled(allManageable);
     }
 
-    private void renderPager() {
-        pager.removeAll();
-        int totalPages = (int) Math.ceil(total / (double) PAGE_SIZE);
-        if (totalPages > 1) {
-            JButton previous = new JButton("Previous");
-            previous.setEnabled(page > 1);
-            previous.addActionListener(e -> {
-                page--;
-                reload();
-            });
-            pager.add(previous);
-            pager.add(new JLabel("Page " + page + " of " + totalPages));
-            JButton next = new JButton("Next");
-            next.setEnabled(page < totalPages);
-            next.addActionListener(e -> {
-                page++;
-                reload();
-            });
-            pager.add(next);
-        }
-        pager.revalidate();
-        pager.repaint();
+    private void newQuiz() {
+        QuizEditorDialog.openNew(navigator.window(), ctx, navigator::openQuizDetail);
     }
 
-    private void openSelected() {
-        int selectedRow = quizTable.getSelectedRow();
-        if (selectedRow < 0) return;
-        int modelRow = quizTable.convertRowIndexToModel(selectedRow);
-        frame.openQuizDetail(tableModel.rowAt(modelRow).id());
+    private void editSelected() {
+        List<QuizDao.QuizRow> selected = table.selectedRows();
+        if (selected.size() != 1) {
+            return;
+        }
+        QuizDao.QuizRow row = selected.get(0);
+        if (!QuizDao.canManage(ctx.user(), row) || Expiry.isExpired(row.expiresAt())) {
+            return;
+        }
+        editButton.setEnabled(false);
+        Tasks.run("Load quiz", () -> quizzes.findDetail(row.id()), detail -> {
+            updateActionStates(table.selectedRows());
+            if (detail == null) {
+                Dialogs.error(navigator.window(), I18n.tr("quizzes.action.edit"),
+                        "Quiz not found.");
+                return;
+            }
+            QuizEditorDialog.openEdit(navigator.window(), ctx, detail, id -> refresh());
+        }, error -> {
+            updateActionStates(table.selectedRows());
+            Dialogs.error(navigator.window(), I18n.tr("quizzes.action.edit"), error);
+        });
     }
 
-    private static final class QuizTableModel extends AbstractTableModel {
-        private static final String[] COLUMNS = {
-                "Quiz", "Subject", "Questions", "Feedback", "Expiry", "Access"
-        };
-        private List<QuizDao.QuizRow> rows = List.of();
-
-        void setRows(List<QuizDao.QuizRow> rows) {
-            this.rows = List.copyOf(rows);
-            fireTableDataChanged();
+    private void expireSelected() {
+        List<QuizDao.QuizRow> selected = table.selectedRows();
+        if (selected.isEmpty()) {
+            return;
         }
-
-        QuizDao.QuizRow rowAt(int row) {
-            return rows.get(row);
+        if (!selected.stream().allMatch(row -> QuizDao.canManage(ctx.user(), row)
+                && !Expiry.isExpired(row.expiresAt()))) {
+            return;
         }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
+        String prompt = selected.size() == 1
+                ? I18n.tr("quizzes.expire.confirmOne", selected.get(0).title())
+                : I18n.tr("quizzes.expire.confirmMany", selected.size());
+        if (!Dialogs.confirmDestructive(navigator.window(),
+                I18n.tr("quizzes.expire.title"), prompt, I18n.tr("quizzes.action.expire"))) {
+            return;
         }
+        List<String> ids = selected.stream().map(QuizDao.QuizRow::id).toList();
+        Tasks.run("Expire quizzes", () -> {
+            new QuizMutations().expireAll(ids);
+            return ids.size();
+        }, count -> {
+            navigator.status(I18n.tr("quizzes.expire.done", count));
+            refresh();
+        }, error -> Dialogs.error(navigator.window(), I18n.tr("quizzes.expire.title"), error));
+    }
 
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
+    private void restoreSelected() {
+        List<QuizDao.QuizRow> selected = table.selectedRows();
+        if (selected.isEmpty()) {
+            return;
         }
+        if (!selected.stream().allMatch(row -> QuizDao.canManage(ctx.user(), row)
+                && Expiry.isExpired(row.expiresAt()))) {
+            return;
+        }
+        LocalDate minimum = Expiry.minRestoreDate(Instant.now());
+        String suggestion = Expiry.defaultRestoreDate(Instant.now()).toString();
+        String value = Dialogs.ask(navigator.window(), I18n.tr("quizzes.restore.title"),
+                I18n.tr("quizzes.restore.prompt"), suggestion);
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        LocalDate date;
+        try {
+            date = LocalDate.parse(value.trim());
+        } catch (Exception error) {
+            Dialogs.error(navigator.window(), I18n.tr("quizzes.restore.title"),
+                    I18n.tr("quizzes.restore.invalidDate"));
+            return;
+        }
+        if (date.isBefore(minimum)) {
+            Dialogs.error(navigator.window(), I18n.tr("quizzes.restore.title"),
+                    I18n.tr("quizzes.restore.tooSoon"));
+            return;
+        }
+        Instant expiresAt = Expiry.restoreEndOfDay(date);
+        List<String> ids = selected.stream().map(QuizDao.QuizRow::id).toList();
+        Tasks.run("Restore quizzes", () -> {
+            new QuizMutations().restoreAll(ids, expiresAt);
+            return ids.size();
+        }, count -> {
+            navigator.status(count == 1
+                    ? I18n.tr("quizzes.restore.done", date)
+                    : I18n.tr("quizzes.restore.doneMany", count, date));
+            refresh();
+        }, error -> Dialogs.error(navigator.window(), I18n.tr("quizzes.restore.title"), error));
+    }
 
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
+    private void deleteSelected() {
+        List<QuizDao.QuizRow> selected = table.selectedRows();
+        if (selected.isEmpty()) {
+            return;
         }
+        if (!selected.stream().allMatch(row -> QuizDao.canManage(ctx.user(), row))) {
+            return;
+        }
+        String prompt = selected.size() == 1
+                ? I18n.tr("quizzes.delete.confirmOne", selected.get(0).title())
+                : I18n.tr("quizzes.delete.confirmMany", selected.size());
+        if (!Dialogs.confirmDestructive(navigator.window(),
+                I18n.tr("quizzes.delete.title"), prompt, I18n.tr("common.delete"))) {
+            return;
+        }
+        List<String> ids = selected.stream().map(QuizDao.QuizRow::id).toList();
+        Tasks.run("Delete quizzes", () -> {
+            new QuizMutations().deleteAll(ids);
+            return ids.size();
+        }, count -> {
+            navigator.status(I18n.tr("quizzes.delete.done", count));
+            refresh();
+        }, error -> Dialogs.error(navigator.window(), I18n.tr("quizzes.delete.title"), error));
+    }
 
-        @Override
-        public Class<?> getColumnClass(int column) {
-            return column == 2 ? Integer.class : String.class;
-        }
+    /** Package-private for tests: checks whether every selected quiz can be expired. */
+    static boolean canExpireSelection(com.kayde.quizrenderer.core.auth.SessionUser user,
+                                      List<QuizDao.QuizRow> selected) {
+        return selected != null && !selected.isEmpty() && selected.stream()
+                .allMatch(row -> QuizDao.canManage(user, row) && !Expiry.isExpired(row.expiresAt()));
+    }
 
-        @Override
-        public Object getValueAt(int rowIndex, int columnIndex) {
-            QuizDao.QuizRow quiz = rows.get(rowIndex);
-            return switch (columnIndex) {
-                case 0 -> quiz.title();
-                case 1 -> quiz.subjectName() == null ? "—" : quiz.subjectName();
-                case 2 -> quiz.questionCount();
-                case 3 -> quiz.feedbackMode() == null
-                        ? "—" : quiz.feedbackMode().toLowerCase();
-                case 4 -> quiz.expiresAt() == null ? "—"
-                        : (Expiry.isExpired(quiz.expiresAt()) ? "Expired · " : "")
-                        + Expiry.formatDate(quiz.expiresAt());
-                case 5 -> quiz.accessCode() != null ? "Code required"
-                        : quiz.isPublic() ? "Public" : "Private";
-                default -> throw new IndexOutOfBoundsException("Unknown quiz column: " + columnIndex);
-            };
-        }
+    /** Package-private for tests: checks whether every selected quiz can be deleted. */
+    static boolean canDeleteSelection(com.kayde.quizrenderer.core.auth.SessionUser user,
+                                      List<QuizDao.QuizRow> selected) {
+        return selected != null && !selected.isEmpty() && selected.stream()
+                .allMatch(row -> QuizDao.canManage(user, row));
+    }
+
+    private record Result(QuizDao.Page page, QuizDao.Counts counts) {
     }
 }

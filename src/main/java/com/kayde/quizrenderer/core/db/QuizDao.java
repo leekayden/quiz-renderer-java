@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.core.db;
 
+import com.kayde.quizrenderer.core.auth.SessionUser;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -20,6 +22,28 @@ public final class QuizDao {
             String id, String title, String description, String subjectId, String subjectName,
             int questionCount, String feedbackMode, boolean isPublic, String accessCode,
             String sourceApp, Instant expiresAt, Instant createdAt) {}
+
+    /**
+     * Whether {@code user} is allowed to edit, expire, restore, or delete a quiz.
+     * Admins and the quiz creator are always allowed; legacy quizzes without a
+     * stored creator allow any signed-in user.
+     */
+    public static boolean canManage(SessionUser user, String creatorId) {
+        if (user == null) {
+            return false;
+        }
+        if (user.isAdmin()) {
+            return true;
+        }
+        if (creatorId != null && !creatorId.isBlank()) {
+            return creatorId.equals(user.id());
+        }
+        return true;
+    }
+
+    public static boolean canManage(SessionUser user, QuizRow quiz) {
+        return quiz != null && canManage(user, (String) null);
+    }
 
     public record GroupRef(String groupId, String name, String parentName) {}
 
@@ -199,7 +223,7 @@ public final class QuizDao {
             try (PreparedStatement st = c.prepareStatement("""
                     SELECT id FROM QuizAttempt
                     WHERE userId = ? AND quizId = ? AND status = 'IN_PROGRESS'
-                    ORDER BY startedAt DESC LIMIT 1""")) {
+                    ORDER BY COALESCE(updatedAt, startedAt) DESC, startedAt DESC LIMIT 1""")) {
                 st.setString(1, userId);
                 st.setString(2, quizId);
                 try (ResultSet rs = st.executeQuery()) {

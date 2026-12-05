@@ -8,3 +8,6 @@ out/
 # Local runtime state never belongs in the repo
 *.db
 *.mv.db
+
+# Agent session state (backups, plans)
+.zcode/

@@ -1,179 +1,109 @@
 package com.kayde.quizrenderer.ui.views.admin;
 
 import com.kayde.quizrenderer.core.db.AdminDaos;
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.AppContext;
-import com.kayde.quizrenderer.ui.MainFrame;
+import com.kayde.quizrenderer.ui.Refreshable;
+import com.kayde.quizrenderer.ui.UiMetrics;
+import com.kayde.quizrenderer.ui.components.Columns;
+import com.kayde.quizrenderer.ui.components.Dialogs;
+import com.kayde.quizrenderer.ui.components.Labels;
+import com.kayde.quizrenderer.ui.components.Panels;
+import com.kayde.quizrenderer.ui.components.TableView;
 import com.kayde.quizrenderer.ui.components.Tasks;
+import com.kayde.quizrenderer.ui.shell.Navigator;
 import net.miginfocom.swing.MigLayout;
 
-import javax.swing.*;
-import javax.swing.table.AbstractTableModel;
-import java.awt.*;
-import java.util.List;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 
-/** Admin user directory with explicit role updates for the selected account. */
-public class UsersView extends JPanel implements MainFrame.Refreshable {
+/** Admin: account directory with role changes. */
+public final class UsersView extends JPanel implements Refreshable {
 
+    private final Navigator navigator;
     private final AdminDaos admin = new AdminDaos();
-    private final UserTableModel model = new UserTableModel();
-    private final JTable table = new JTable(model);
+    private final TableView<AdminDaos.UserRow> table;
     private final JComboBox<String> roleCombo = new JComboBox<>(new String[]{"USER", "ADMIN"});
     private final JButton applyRole = new JButton("Update role");
-    private final JLabel summary = Tasks.muted(" ");
+    private final JLabel summary = Labels.description(" ");
 
-    public UsersView(MainFrame frame, AppContext ctx) {
-        setLayout(new MigLayout("fill, insets 24, wrap 1", "[grow]"));
-        add(Tasks.heading("User directory", 20f), "growx");
-        add(Tasks.muted("Review account activity and manage administrative roles."),
-                "growx, wrap 12");
+    public UsersView(Navigator navigator, AppContext ctx) {
+        super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
+        this.navigator = navigator;
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        actions.setOpaque(false);
+        table = TableView.of("User directory",
+                Columns.text("User", 180, AdminDaos.UserRow::name),
+                Columns.text("Email", 260, AdminDaos.UserRow::email),
+                Columns.text("Role", 90, AdminDaos.UserRow::role),
+                Columns.number("Attempts", 90, AdminDaos.UserRow::attempts),
+                Columns.number("Assigned", 90, AdminDaos.UserRow::assignments),
+                Columns.number("Uplinked", 90, AdminDaos.UserRow::uplinks));
+        table.setEmptyText("No accounts yet.");
+        table.onSelection(this::selectionChanged);
+
         roleCombo.setEnabled(false);
         applyRole.setEnabled(false);
-        roleCombo.addActionListener(e -> updateRoleControlsForSelection());
-        applyRole.addActionListener(e -> updateSelectedRole());
-        actions.add(new JLabel("Selected user's role"));
-        actions.add(roleCombo);
-        actions.add(applyRole);
+        roleCombo.addActionListener(e -> applyRole.setEnabled(roleChangePending()));
+        applyRole.addActionListener(e -> applyRole());
 
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setAutoCreateRowSorter(true);
-        table.setFillsViewportHeight(true);
-        table.setRowHeight(Math.max(28, table.getRowHeight()));
-        table.getAccessibleContext().setAccessibleName("User directory");
-        table.getAccessibleContext().setAccessibleDescription(
-                "Select a user, choose a role, and activate Update role.");
-        table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) updateRoleControls();
-        });
-        table.getColumnModel().getColumn(0).setPreferredWidth(180);
-        table.getColumnModel().getColumn(1).setPreferredWidth(280);
-        table.getColumnModel().getColumn(2).setPreferredWidth(100);
-        table.getColumnModel().getColumn(3).setPreferredWidth(90);
-        table.getColumnModel().getColumn(4).setPreferredWidth(90);
-        table.getColumnModel().getColumn(5).setPreferredWidth(90);
+        JPanel toolbar = new JPanel(new MigLayout("insets 0 0 8 0, fillx", "[]6[]10[grow]"));
+        toolbar.add(Labels.small("Selected user's role"));
+        toolbar.add(roleCombo);
+        toolbar.add(applyRole);
 
-        JScrollPane scroll = new JScrollPane(table);
-        scroll.setBorder(BorderFactory.createLineBorder(
-                UIManager.getColor("Component.borderColor")));
-        add(actions, "growx");
-        add(summary, "growx, gaptop 10");
-        add(scroll, "grow, pushy, gaptop 6");
+        add(Panels.header(I18n.tr("admin.users.title"),
+                I18n.tr("admin.users.description"), null), "growx");
+        add(toolbar, "growx, gaptop " + UiMetrics.SECTION_GAP);
+        add(table, "grow, pushy");
+        add(summary, "growx, gaptop " + UiMetrics.CONTROL_GAP);
     }
 
     @Override
     public void refresh() {
         summary.setText("Loading users…");
-        applyRole.setEnabled(false);
-        Tasks.run("Users", admin::users, this::render,
-                err -> {
-                    summary.setText("Could not load users: " + err.getMessage());
-                    model.setRows(List.of());
-                    table.clearSelection();
-                    roleCombo.setEnabled(false);
-                    applyRole.setEnabled(false);
-                });
+        Tasks.run("Users", admin::users, users -> {
+            table.setRows(users);
+            summary.setText(Labels.plural(users.size(), "user", "users"));
+            selectionChanged(null);
+        }, error -> {
+            table.setMessage("Could not load users: " + Dialogs.describe(error));
+            summary.setText(" ");
+        });
     }
 
-    private void render(List<AdminDaos.UserRow> users) {
-        model.setRows(users);
-        table.clearSelection();
-        summary.setText(users.size() + (users.size() == 1 ? " user" : " users"));
-        updateRoleControls();
-    }
-
-    private void updateRoleControls() {
-        int selected = table.getSelectedRow();
-        if (selected < 0) {
-            roleCombo.setEnabled(false);
+    private void selectionChanged(AdminDaos.UserRow user) {
+        roleCombo.setEnabled(user != null);
+        if (user == null) {
             applyRole.setEnabled(false);
             return;
         }
-        AdminDaos.UserRow user = model.rowAt(table.convertRowIndexToModel(selected));
-        roleCombo.setEnabled(true);
         if (!user.role().equals(roleCombo.getSelectedItem())) {
             roleCombo.setSelectedItem(user.role());
         }
-        applyRole.setEnabled(!user.role().equals(roleCombo.getSelectedItem()));
+        applyRole.setEnabled(false);
     }
 
-    private void updateRoleControlsForSelection() {
-        int selected = table.getSelectedRow();
-        if (selected < 0) {
-            applyRole.setEnabled(false);
+    private boolean roleChangePending() {
+        AdminDaos.UserRow user = table.selected();
+        return user != null && !user.role().equals(roleCombo.getSelectedItem());
+    }
+
+    private void applyRole() {
+        AdminDaos.UserRow user = table.selected();
+        String role = (String) roleCombo.getSelectedItem();
+        if (user == null || role == null || role.equals(user.role())) {
             return;
         }
-        AdminDaos.UserRow user = model.rowAt(table.convertRowIndexToModel(selected));
-        applyRole.setEnabled(!user.role().equals(roleCombo.getSelectedItem()));
-    }
-
-    private void updateSelectedRole() {
-        int selected = table.getSelectedRow();
-        if (selected < 0) return;
-        AdminDaos.UserRow user = model.rowAt(table.convertRowIndexToModel(selected));
-        String role = (String) roleCombo.getSelectedItem();
-        if (role == null || role.equals(user.role())) return;
         applyRole.setEnabled(false);
         Tasks.run("Update role", () -> {
             admin.updateUserRole(user.id(), role);
             return true;
-        }, success -> refresh(),
-                err -> {
-                    updateRoleControlsForSelection();
-                    JOptionPane.showMessageDialog(this, err.getMessage(),
-                            "Update role", JOptionPane.ERROR_MESSAGE);
+        }, done -> refresh(),
+                error -> {
+                    applyRole.setEnabled(true);
+                    Dialogs.error(navigator.window(), "Update role", error);
                 });
-    }
-
-    private static final class UserTableModel extends AbstractTableModel {
-        private static final String[] COLUMNS = {
-                "User", "Email", "Role", "Attempts", "Assigned", "Uplinked"
-        };
-        private List<AdminDaos.UserRow> rows = List.of();
-
-        void setRows(List<AdminDaos.UserRow> rows) {
-            this.rows = List.copyOf(rows);
-            fireTableDataChanged();
-        }
-
-        AdminDaos.UserRow rowAt(int row) {
-            return rows.get(row);
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
-        }
-
-        @Override
-        public Class<?> getColumnClass(int column) {
-            return column >= 3 ? Long.class : String.class;
-        }
-
-        @Override
-        public Object getValueAt(int rowIndex, int columnIndex) {
-            AdminDaos.UserRow user = rows.get(rowIndex);
-            return switch (columnIndex) {
-                case 0 -> user.name();
-                case 1 -> user.email();
-                case 2 -> user.role();
-                case 3 -> user.attempts();
-                case 4 -> user.assignments();
-                case 5 -> user.uplinks();
-                default -> throw new IndexOutOfBoundsException(
-                        "Unknown user column: " + columnIndex);
-            };
-        }
     }
 }
