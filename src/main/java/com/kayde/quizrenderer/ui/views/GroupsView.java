@@ -43,9 +43,9 @@ public final class GroupsView extends JPanel implements Refreshable {
     private final Navigator navigator;
     private final LookupDao lookups = new LookupDao();
     private final JLabel summary = Labels.description(" ");
-    private final JLabel selectedName = Labels.subtitle("Select a group");
+    private final JLabel selectedName = Labels.subtitle(I18n.tr("groups.select"));
     private final JLabel quizCount = Labels.small(" ");
-    private final JLabel description = Labels.muted("Choose a group to see its description.");
+    private final JLabel description = Labels.muted(I18n.tr("groups.selectHint"));
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode("Groups");
     private final DefaultTreeModel treeModel = new DefaultTreeModel(root);
     private final JTree tree = new JTree(treeModel);
@@ -100,9 +100,9 @@ public final class GroupsView extends JPanel implements Refreshable {
         tree.setShowsRootHandles(true);
         tree.setRowHeight(Math.round(
                 com.kayde.quizrenderer.ui.theme.Typography.base().getSize2D() + 14f));
-        tree.getAccessibleContext().setAccessibleName("Quiz group hierarchy");
+        tree.getAccessibleContext().setAccessibleName(I18n.tr("groups.treeName"));
         tree.getAccessibleContext().setAccessibleDescription(
-                "Select a group to see its description and quiz count.");
+                I18n.tr("groups.treeHint"));
         tree.setCellRenderer(new DefaultTreeCellRenderer() {
             @Override
             public Component getTreeCellRendererComponent(JTree source, Object value,
@@ -112,7 +112,7 @@ public final class GroupsView extends JPanel implements Refreshable {
                         leaf, row, focus);
                 if (value instanceof DefaultMutableTreeNode node
                         && node.getUserObject() instanceof LookupDao.GroupRow group) {
-                    setText(group.name() + "  (" + group.quizCount() + ")");
+                    setText(I18n.tr("groups.node", group.name(), group.quizCount()));
                 }
                 return this;
             }
@@ -146,11 +146,11 @@ public final class GroupsView extends JPanel implements Refreshable {
 
     @Override
     public void refresh() {
-        summary.setText("Loading groups…");
+        summary.setText(I18n.tr("groups.loading"));
         treeCards.show(treePane, "tree");
-        selectedName.setText("Loading groups…");
+        selectedName.setText(I18n.tr("groups.loading"));
         quizCount.setText(" ");
-        description.setText("Loading group details…");
+        description.setText(I18n.tr("groups.loadingDetails"));
         browse.setEnabled(false);
         root.removeAllChildren();
         treeModel.reload();
@@ -162,11 +162,11 @@ public final class GroupsView extends JPanel implements Refreshable {
                     summary.setForeground(Palette.mutedText());
                     summary.setText(" ");
                     treeMessage.setForeground(Palette.danger());
-                    treeMessage.setText("Could not load groups: "
-                            + Dialogs.describe(error));
+                    treeMessage.setText(I18n.tr("groups.loadError",
+                            Dialogs.describe(error)));
                     treeCards.show(treePane, "message");
-                    selectedName.setText("Groups unavailable");
-                    description.setText("Check the connection and try again.");
+                    selectedName.setText(I18n.tr("groups.unavailable"));
+                    description.setText(I18n.tr("groups.retryHint"));
                     browse.setEnabled(false);
                 });
     }
@@ -174,7 +174,7 @@ public final class GroupsView extends JPanel implements Refreshable {
     private void render(List<LookupDao.GroupTreeNode> nodes) {
         if (nodes.isEmpty()) {
             treeMessage.setForeground(Palette.mutedText());
-            treeMessage.setText("No groups yet.");
+            treeMessage.setText(I18n.tr("groups.empty"));
             treeCards.show(treePane, "message");
         } else {
             treeCards.show(treePane, "tree");
@@ -196,12 +196,12 @@ public final class GroupsView extends JPanel implements Refreshable {
         }
         treeModel.reload();
         summary.setForeground(Palette.mutedText());
-        summary.setText(Labels.plural(nodes.size(), "group", "groups"));
+        summary.setText(I18n.plural("groups.count", nodes.size()));
 
         if (nodes.isEmpty()) {
-            selectedName.setText("No groups defined");
+            selectedName.setText(I18n.tr("groups.noneDefined"));
             quizCount.setText(" ");
-            description.setText("Groups appear here when they are created.");
+            description.setText(I18n.tr("groups.appearHint"));
             return;
         }
         for (int row = 0; row < tree.getRowCount(); row++) {
@@ -217,9 +217,9 @@ public final class GroupsView extends JPanel implements Refreshable {
             return;
         }
         selectedName.setText(group.name());
-        quizCount.setText(Labels.plural(group.quizCount(), "quiz", "quizzes"));
+        quizCount.setText(I18n.plural("quizzes.count", group.quizCount()));
         description.setText(group.description() == null || group.description().isBlank()
-                ? "No description provided." : group.description());
+                ? I18n.tr("groups.noDescription") : group.description());
         browse.setEnabled(true);
     }
 

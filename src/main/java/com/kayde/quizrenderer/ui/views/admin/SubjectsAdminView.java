@@ -30,20 +30,22 @@ public final class SubjectsAdminView extends JPanel implements Refreshable {
     private final AdminDaos admin = new AdminDaos();
     private final LookupDao lookups = new LookupDao();
     private final TableView<LookupDao.SubjectRow> table;
-    private final JButton edit = new JButton("Edit");
-    private final JButton delete = new JButton("Delete");
+    private final JButton edit = new JButton(I18n.tr("common.edit"));
+    private final JButton delete = new JButton(I18n.tr("common.delete"));
     private final JLabel summary = Labels.description(" ");
 
     public SubjectsAdminView(Navigator navigator, AppContext ctx) {
         super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
         this.navigator = navigator;
 
-        table = TableView.of("Subjects",
-                Columns.text("Subject", 180, LookupDao.SubjectRow::name),
-                Columns.text("Slug", 160, LookupDao.SubjectRow::slug),
-                Columns.number("Active quizzes", 110, LookupDao.SubjectRow::quizCount),
-                Columns.mutedText("Description", 420, LookupDao.SubjectRow::description));
-        table.setEmptyText("No subjects yet.");
+        table = TableView.of(I18n.tr("admin.subjects.title"),
+                Columns.text(I18n.tr("admin.subjects.col.subject"), 180, LookupDao.SubjectRow::name),
+                Columns.text(I18n.tr("admin.subjects.col.slug"), 160, LookupDao.SubjectRow::slug),
+                Columns.number(I18n.tr("admin.subjects.col.activeQuizzes"), 110,
+                        LookupDao.SubjectRow::quizCount),
+                Columns.mutedText(I18n.tr("admin.subjects.col.description"), 420,
+                        LookupDao.SubjectRow::description));
+        table.setEmptyText(I18n.tr("admin.subjects.empty"));
         table.onSelection(row -> {
             edit.setEnabled(row != null);
             delete.setEnabled(row != null);
@@ -55,7 +57,7 @@ public final class SubjectsAdminView extends JPanel implements Refreshable {
         edit.addActionListener(e -> editDialog(table.selected()));
         delete.addActionListener(e -> delete(table.selected()));
 
-        JButton add = Buttons.primary("New subject", () -> editDialog(null));
+        JButton add = Buttons.primary(I18n.tr("admin.subjects.new"), () -> editDialog(null));
         add(Panels.header(I18n.tr("admin.subjects.title"),
                 I18n.tr("admin.subjects.description"),
                 Panels.actions(add)), "growx");
@@ -66,12 +68,12 @@ public final class SubjectsAdminView extends JPanel implements Refreshable {
 
     @Override
     public void refresh() {
-        summary.setText("Loading subjects…");
+        summary.setText(I18n.tr("admin.subjects.loading"));
         Tasks.run("Subjects", lookups::subjects, subjects -> {
             table.setRows(subjects);
-            summary.setText(Labels.plural(subjects.size(), "subject", "subjects"));
+            summary.setText(I18n.plural("admin.subjects.count", subjects.size()));
         }, error -> {
-            table.setMessage("Could not load subjects: " + Dialogs.describe(error));
+            table.setMessage(I18n.tr("admin.subjects.loadFailed", Dialogs.describe(error)));
             summary.setText(" ");
         });
     }
@@ -80,9 +82,10 @@ public final class SubjectsAdminView extends JPanel implements Refreshable {
         if (subject == null) {
             return;
         }
-        boolean confirmed = Dialogs.confirmDestructive(navigator.window(), "Delete subject",
-                "Delete \"" + subject.name() + "\"?\n"
-                        + "Quizzes in this subject keep existing but lose the subject.", "Delete");
+        boolean confirmed = Dialogs.confirmDestructive(navigator.window(),
+                I18n.tr("admin.subjects.delete.title"),
+                I18n.tr("admin.subjects.delete.confirm", subject.name()),
+                I18n.tr("common.delete"));
         if (!confirmed) {
             return;
         }
@@ -93,7 +96,7 @@ public final class SubjectsAdminView extends JPanel implements Refreshable {
         }, done -> refresh(),
                 error -> {
                     delete.setEnabled(true);
-                    Dialogs.error(navigator.window(), "Delete subject", error);
+                    Dialogs.error(navigator.window(), I18n.tr("admin.subjects.delete.title"), error);
                 });
     }
 
@@ -104,21 +107,22 @@ public final class SubjectsAdminView extends JPanel implements Refreshable {
                 : existing.description() == null ? "" : existing.description(), 30);
 
         JPanel form = new JPanel(new MigLayout("insets 10, wrap 2", "[][grow]"));
-        addRow(form, "Name", name);
-        addRow(form, "Slug (a-z, 0-9, -)", slug);
-        addRow(form, "Description", description);
+        addRow(form, I18n.tr("admin.subjects.field.name"), name);
+        addRow(form, I18n.tr("admin.subjects.field.slug"), slug);
+        addRow(form, I18n.tr("admin.subjects.field.description"), description);
 
         JOptionPane pane = new JOptionPane(form, JOptionPane.PLAIN_MESSAGE,
                 JOptionPane.OK_CANCEL_OPTION);
-        javax.swing.JDialog dialog = pane.createDialog(navigator.window(),
-                existing == null ? "New subject" : "Edit subject");
+        javax.swing.JDialog dialog = pane.createDialog(navigator.window(), existing == null
+                ? I18n.tr("admin.subjects.new") : I18n.tr("admin.subjects.edit"));
         dialog.setVisible(true);
         Object value = pane.getValue();
         if (!(value instanceof Integer choice) || choice != JOptionPane.OK_OPTION) {
             return;
         }
         if (name.getText().isBlank() || slug.getText().isBlank()) {
-            Dialogs.error(navigator.window(), "Save subject", "Name and slug are required.");
+            Dialogs.error(navigator.window(), I18n.tr("admin.subjects.save.title"),
+                    I18n.tr("admin.subjects.nameSlugRequired"));
             return;
         }
         String cleanName = name.getText().trim();
@@ -131,7 +135,8 @@ public final class SubjectsAdminView extends JPanel implements Refreshable {
                 admin.updateSubject(existing.id(), cleanName, cleanSlug, cleanDescription);
             }
             return true;
-        }, done -> refresh(), error -> Dialogs.error(navigator.window(), "Save subject", error));
+        }, done -> refresh(),
+                error -> Dialogs.error(navigator.window(), I18n.tr("admin.subjects.save.title"), error));
     }
 
     private void addRow(JPanel form, String label, JComponent field) {

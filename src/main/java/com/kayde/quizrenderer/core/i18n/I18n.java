@@ -104,6 +104,40 @@ public final class I18n {
         }
     }
 
+    /** Locale of the active language, for date and number formats. */
+    public static Locale locale() {
+        return currentLanguage.locale();
+    }
+
+    /**
+     * Localised count such as "3 quizzes". The bundle supplies the forms
+     * {@code <base>.one}, {@code .few}, {@code .many} and {@code .other}; each
+     * pattern takes the count as {@code %d}. A missing form falls back to the
+     * next one, so English needs only {@code one} and {@code other}.
+     */
+    public static String plural(String base, long count) {
+        String form = pluralForm(currentLanguage, count);
+        for (String candidate : new String[] {base + "." + form, base + ".other", base + ".many", base}) {
+            try {
+                return String.format(currentLanguage.locale(), currentBundle.getString(candidate), count);
+            } catch (MissingResourceException ignored) {
+                // try the next form
+            }
+        }
+        return count + " " + base;
+    }
+
+    private static String pluralForm(Language language, long n) {
+        if (language == Language.RUSSIAN) {
+            long ten = n % 10;
+            long hundred = n % 100;
+            if (ten == 1 && hundred != 11) return "one";
+            if (ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14)) return "few";
+            return "many";
+        }
+        return n == 1 ? "one" : "other";
+    }
+
     public static String tr(String key, Object... args) {
         String pattern = tr(key);
         if (args == null || args.length == 0) {

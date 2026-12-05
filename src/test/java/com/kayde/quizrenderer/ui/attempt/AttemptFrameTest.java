@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.ui.FlatLineBorder;
 import com.kayde.quizrenderer.core.db.AttemptDao;
@@ -195,11 +197,11 @@ class AttemptFrameTest {
 
             // Answered but not checked: both buttons have something to do.
             QuestionPanel beforeCheck = new QuestionPanel(1, q1, uncheckedSession, () -> { }, () -> { });
-            JButton beforeButton = findButton(beforeCheck, "Check answer");
+            JButton beforeButton = findButton(beforeCheck, I18n.tr("question.check"));
             assertThat(beforeButton).isNotNull();
             assertThat(beforeButton.isVisible()).isTrue();
             assertThat(beforeButton.isEnabled()).isTrue();
-            assertThat(findButton(beforeCheck, "Clear").isVisible()).isTrue();
+            assertThat(findButton(beforeCheck, I18n.tr("question.clearButton")).isVisible()).isTrue();
 
             // Checked in an earlier run, or with nothing to undo: no way back.
             AttemptDao.AttemptRow checkedAttempt = new AttemptDao.AttemptRow(
@@ -209,11 +211,11 @@ class AttemptFrameTest {
             AttemptSession resumedCheckedSession = AttemptSession.of(null, detail, checkedAttempt, false);
             QuestionPanel afterResume = new QuestionPanel(
                     1, resumedCheckedSession.question(0), resumedCheckedSession, () -> { }, () -> { });
-            JButton afterButton = findButton(afterResume, "Check answer");
+            JButton afterButton = findButton(afterResume, I18n.tr("question.check"));
             assertThat(afterButton).isNotNull();
             assertThat(afterButton.isVisible()).isFalse();
             assertThat(afterButton.isEnabled()).isFalse();
-            assertThat(findButton(afterResume, "Clear").isVisible()).isFalse();
+            assertThat(findButton(afterResume, I18n.tr("question.clearButton")).isVisible()).isFalse();
             assertThat(hasEnabledOptionButtons(afterResume)).isFalse();
         });
     }

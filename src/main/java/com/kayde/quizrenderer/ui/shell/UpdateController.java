@@ -53,7 +53,7 @@ public final class UpdateController {
         this.feedback = feedback;
         this.action = Actions.of(I18n.tr("menu.help.updates"), this::checkOrInstall);
         this.action.putValue(Action.SHORT_DESCRIPTION,
-                "Check GitHub for a newer Quiz Renderer release");
+                I18n.tr("update.tooltip"));
     }
 
     /** The single action behind the sidebar button and the Help menu item. */
@@ -82,26 +82,26 @@ public final class UpdateController {
         }
         if (GitHubUpdater.installationRoot().isEmpty()) {
             if (announce) {
-                Dialogs.info(owner, "Check for updates",
-                        "In-place updates are available from the installed Windows app.");
+                Dialogs.info(owner, I18n.tr("menu.help.updates"),
+                        I18n.tr("update.unavailable"));
             }
             return;
         }
         checking = true;
-        setBusy(true, "Checking for updates…");
+        setBusy(true, I18n.tr("update.checking"));
         Tasks.run("Update check", () -> updater.latestAvailable(App.VERSION), release -> {
             checking = false;
-            setBusy(false, "Version " + App.VERSION);
+            setBusy(false, I18n.tr("update.currentVersion", App.VERSION));
             available = release.orElse(null);
             if (available == null) {
                 if (announce) {
-                    Dialogs.info(owner, "No updates available",
-                            "You are using the latest available version.");
+                    Dialogs.info(owner, I18n.tr("update.upToDate.title"),
+                            I18n.tr("update.upToDate"));
                 }
             } else {
-                action.putValue(Action.NAME, "Update to " + available.tag());
+                action.putValue(Action.NAME, I18n.tr("update.actionTo", available.tag()));
                 action.putValue(Action.SHORT_DESCRIPTION,
-                        "Download and install " + available.tag());
+                        I18n.tr("update.actionTo.tooltip", available.tag()));
                 // A start-up check that stays silent is only a relabelled button;
                 // offer the update instead, as the manual check does.
                 if (!announce) {
@@ -110,10 +110,10 @@ public final class UpdateController {
             }
         }, error -> {
             checking = false;
-            setBusy(false, "Version " + App.VERSION);
-            feedback.problem("Could not check for updates");
+            setBusy(false, I18n.tr("update.currentVersion", App.VERSION));
+            feedback.problem(I18n.tr("update.checkFailed.status"));
             if (announce) {
-                Dialogs.error(owner, "Update check failed", error);
+                Dialogs.error(owner, I18n.tr("update.checkFailed.title"), error);
             }
         });
     }
@@ -125,8 +125,7 @@ public final class UpdateController {
         }
 
         JPanel message = new JPanel(new BorderLayout(0, 8));
-        message.add(new JLabel("Version " + release.tag()
-                + " is available. The app will close, update and restart."),
+        message.add(new JLabel(I18n.tr("update.available", release.tag())),
                 BorderLayout.NORTH);
         if (!release.notes().isBlank()) {
             JTextArea notes = new JTextArea(release.notes(), 9, 56);
@@ -138,7 +137,7 @@ public final class UpdateController {
             scroll.setPreferredSize(new Dimension(520, 200));
             message.add(scroll, BorderLayout.CENTER);
         }
-        int choice = JOptionPane.showConfirmDialog(owner, message, "Update Quiz Renderer",
+        int choice = JOptionPane.showConfirmDialog(owner, message, I18n.tr("update.title"),
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.INFORMATION_MESSAGE);
         if (choice == JOptionPane.OK_OPTION) {
             download(release);
@@ -147,13 +146,13 @@ public final class UpdateController {
 
     private void download(GitHubUpdater.Release release) {
         downloading = true;
-        setBusy(true, "Downloading " + release.tag() + "…");
+        setBusy(true, I18n.tr("update.downloading", release.tag()));
         Tasks.run("Update download",
                 () -> updater.downloadAndStage(release, this::progress),
                 prepared -> {
                     try {
                         updater.startApplier(prepared);
-                        feedback.status("Update ready; restarting…");
+                        feedback.status(I18n.tr("update.ready"));
                         Timer restart = new Timer(1200, e -> System.exit(0));
                         restart.setRepeats(false);
                         restart.start();
@@ -165,18 +164,17 @@ public final class UpdateController {
     }
 
     private void progress(int percent) {
-        feedback.status("Downloading update: " + percent + "%");
+        feedback.status(I18n.tr("update.progress", percent));
     }
 
     private void downloadFailed(Throwable error) {
         downloading = false;
-        setBusy(false, "Version " + App.VERSION);
-        action.putValue(Action.NAME, available == null ? "Check for updates" : "Retry update");
-        feedback.problem("Update failed");
-        Dialogs.error(owner, "Update failed",
-                Dialogs.describe(error) + "\n\nStaged files are kept in "
-                        + AppConfig.CONFIG_DIR.resolve("update")
-                        + ". If applying started, see apply.log there.");
+        setBusy(false, I18n.tr("update.currentVersion", App.VERSION));
+        action.putValue(Action.NAME, available == null ? I18n.tr("menu.help.updates") : I18n.tr("update.retry"));
+        feedback.problem(I18n.tr("update.failed.status"));
+        Dialogs.error(owner, I18n.tr("update.failed.title"),
+                I18n.tr("update.failed.message", Dialogs.describe(error),
+                        AppConfig.CONFIG_DIR.resolve("update")));
     }
 
     private void setBusy(boolean busy, String label) {

@@ -35,17 +35,18 @@ import java.time.format.DateTimeFormatter;
 /** Admin: assign quizzes or groups to users, and review existing assignments. */
 public final class AssignmentsAdminView extends JPanel implements Refreshable {
 
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMM yyyy");
+    private static final String TYPE_QUIZ = "Quiz";
+    private static final String TYPE_GROUP = "Group";
 
     private final Navigator navigator;
     private final AdminDaos admin = new AdminDaos();
     private final TableView<AdminDaos.AdminAssignmentRow> table;
     private final JComboBox<AdminDaos.UserRow> userCombo = new JComboBox<>();
     private final JComboBox<TargetOption> targetCombo = new JComboBox<>();
-    private final JComboBox<String> typeCombo = new JComboBox<>(new String[]{"Quiz", "Group"});
-    private final JCheckBox optional = new JCheckBox("Optional");
+    private final JComboBox<String> typeCombo = new JComboBox<>(new String[]{TYPE_QUIZ, TYPE_GROUP});
+    private final JCheckBox optional = new JCheckBox(I18n.tr("admin.assignments.requirement.optional"));
     private final JTextField due = new JTextField(10);
-    private final JButton delete = new JButton("Delete selected");
+    private final JButton delete = new JButton(I18n.tr("admin.assignments.deleteSelected"));
     private final JLabel summary = Labels.description(" ");
 
     private boolean targetIsQuiz = true;
@@ -61,17 +62,24 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
         super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
         this.navigator = navigator;
 
-        table = TableView.of("Assignments",
-                Columns.text("User", 160, AdminDaos.AdminAssignmentRow::userName),
-                Columns.text("Target", 300, row -> row.quizTitle() != null
-                        ? "Quiz · " + row.quizTitle()
-                        : "Group · " + (row.groupName() == null ? "?" : row.groupName())),
-                Columns.text("Requirement", 110, row -> row.isOptional() ? "Optional" : "Required"),
-                Columns.of("Due", 120, Instant.class, AdminDaos.AdminAssignmentRow::dueAt,
-                        TableRenderers.date(DATE)),
-                Columns.of("Created", 120, Instant.class,
-                        AdminDaos.AdminAssignmentRow::createdAt, TableRenderers.date(DATE)));
-        table.setEmptyText("No assignments yet.");
+        DateTimeFormatter date = DateTimeFormatter.ofPattern(
+                I18n.tr("admin.assignments.datePattern"), I18n.locale());
+        table = TableView.of(I18n.tr("admin.assignments.title"),
+                Columns.text(I18n.tr("admin.assignments.col.user"), 160,
+                        AdminDaos.AdminAssignmentRow::userName),
+                Columns.text(I18n.tr("admin.assignments.col.target"), 300, row -> row.quizTitle() != null
+                        ? I18n.tr("admin.assignments.target.quiz", row.quizTitle())
+                        : I18n.tr("admin.assignments.target.group",
+                                row.groupName() == null ? "?" : row.groupName())),
+                Columns.text(I18n.tr("admin.assignments.col.requirement"), 110, row -> row.isOptional()
+                        ? I18n.tr("admin.assignments.requirement.optional")
+                        : I18n.tr("admin.assignments.requirement.required")),
+                Columns.of(I18n.tr("admin.assignments.col.due"), 120, Instant.class,
+                        AdminDaos.AdminAssignmentRow::dueAt,
+                        TableRenderers.date(date)),
+                Columns.of(I18n.tr("admin.assignments.col.created"), 120, Instant.class,
+                        AdminDaos.AdminAssignmentRow::createdAt, TableRenderers.date(date)));
+        table.setEmptyText(I18n.tr("admin.assignments.empty"));
         table.onSelection(row -> delete.setEnabled(row != null));
 
         delete.setEnabled(false);
@@ -87,7 +95,7 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
 
     private JPanel form() {
         JPanel card = new JPanel(new MigLayout("fillx, insets 12, wrap 3", "[][220!][][grow][][]"));
-        card.setBorder(javax.swing.BorderFactory.createTitledBorder("New assignment"));
+        card.setBorder(javax.swing.BorderFactory.createTitledBorder(I18n.tr("admin.assignments.form.title")));
 
         userCombo.setRenderer(new DefaultListCellRenderer() {
             @Override
@@ -95,30 +103,43 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
                                                           boolean selected, boolean focus) {
                 super.getListCellRendererComponent(list, value, index, selected, focus);
                 if (value instanceof AdminDaos.UserRow user) {
-                    setText(user.name() + " (" + user.email() + ")");
+                    setText(I18n.tr("admin.assignments.user.entry", user.name(), user.email()));
+                }
+                return this;
+            }
+        });
+        typeCombo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focus) {
+                super.getListCellRendererComponent(list, value, index, selected, focus);
+                if (TYPE_QUIZ.equals(value)) {
+                    setText(I18n.tr("admin.assignments.type.quiz"));
+                } else if (TYPE_GROUP.equals(value)) {
+                    setText(I18n.tr("admin.assignments.type.group"));
                 }
                 return this;
             }
         });
         typeCombo.addActionListener(e -> {
-            targetIsQuiz = "Quiz".equals(typeCombo.getSelectedItem());
+            targetIsQuiz = TYPE_QUIZ.equals(typeCombo.getSelectedItem());
             loadTargets(targetIsQuiz);
         });
-        due.setToolTipText("Optional; YYYY-MM-DD");
+        due.setToolTipText(I18n.tr("admin.assignments.due.tooltip"));
         due.putClientProperty("JTextField.placeholder", "YYYY-MM-DD");
 
-        JButton assign = Buttons.primary("Assign", this::assign);
+        JButton assign = Buttons.primary(I18n.tr("admin.assignments.assign"), this::assign);
 
-        card.add(new JLabel("User"));
+        card.add(new JLabel(I18n.tr("admin.assignments.col.user")));
         card.add(userCombo, "width 240!");
-        card.add(new JLabel("Type"));
+        card.add(new JLabel(I18n.tr("admin.assignments.col.type")));
         card.add(typeCombo);
         card.add(optional);
         card.add(new JPanel(), "wrap");
 
-        card.add(new JLabel("Target"));
+        card.add(new JLabel(I18n.tr("admin.assignments.col.target")));
         card.add(targetCombo, "span 3, growx");
-        card.add(new JLabel("Due"));
+        card.add(new JLabel(I18n.tr("admin.assignments.col.due")));
         card.add(due, "width 120!, wrap");
         card.add(assign, "skip 5, alignx right");
         return card;
@@ -126,7 +147,7 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
 
     @Override
     public void refresh() {
-        summary.setText("Loading…");
+        summary.setText(I18n.tr("common.loading"));
         Tasks.run("Users and assignments", () -> new Data(admin.users(), admin.allAssignments()),
                 data -> {
                     userCombo.removeAllItems();
@@ -134,13 +155,12 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
                         userCombo.addItem(user);
                     }
                     table.setRows(data.assignments());
-                    summary.setText(Labels.plural(data.assignments().size(),
-                            "assignment", "assignments"));
+                    summary.setText(I18n.plural("admin.assignments.count", data.assignments().size()));
                     loadTargets(targetIsQuiz);
                 },
                 error -> {
-                    summary.setText("Could not load assignments.");
-                    Dialogs.error(navigator.window(), "Assignments", error);
+                    summary.setText(I18n.tr("admin.assignments.loadFailed"));
+                    Dialogs.error(navigator.window(), I18n.tr("admin.assignments.title"), error);
                 });
     }
 
@@ -163,15 +183,15 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
                         }
                     }
                 },
-                error -> Dialogs.error(navigator.window(), "Targets", error));
+                error -> Dialogs.error(navigator.window(), I18n.tr("admin.assignments.col.target"), error));
     }
 
     private void assign() {
         AdminDaos.UserRow user = (AdminDaos.UserRow) userCombo.getSelectedItem();
         TargetOption target = (TargetOption) targetCombo.getSelectedItem();
         if (user == null || target == null) {
-            Dialogs.error(navigator.window(), "Assign",
-                    "Choose a user and a quiz or group.");
+            Dialogs.error(navigator.window(), I18n.tr("admin.assignments.assign"),
+                    I18n.tr("admin.assignments.chooseTarget"));
             return;
         }
         Instant dueAt = null;
@@ -180,8 +200,8 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
             try {
                 dueAt = LocalDate.parse(dueText).atStartOfDay(ZoneId.systemDefault()).toInstant();
             } catch (Exception error) {
-                Dialogs.error(navigator.window(), "Assign",
-                        "The due date must be written as YYYY-MM-DD.");
+                Dialogs.error(navigator.window(), I18n.tr("admin.assignments.assign"),
+                        I18n.tr("admin.assignments.invalidDate"));
                 return;
             }
         }
@@ -197,7 +217,7 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
             due.setText("");
             optional.setSelected(false);
             refresh();
-        }, error -> Dialogs.error(navigator.window(), "Assign", error));
+        }, error -> Dialogs.error(navigator.window(), I18n.tr("admin.assignments.assign"), error));
     }
 
     private void deleteSelected() {
@@ -205,8 +225,10 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
         if (assignment == null) {
             return;
         }
-        boolean confirmed = Dialogs.confirmDestructive(navigator.window(), "Delete assignment",
-                "Delete this assignment for " + assignment.userName() + "?", "Delete");
+        boolean confirmed = Dialogs.confirmDestructive(navigator.window(),
+                I18n.tr("admin.assignments.delete.title"),
+                I18n.tr("admin.assignments.delete.confirm", assignment.userName()),
+                I18n.tr("common.delete"));
         if (!confirmed) {
             return;
         }
@@ -214,7 +236,7 @@ public final class AssignmentsAdminView extends JPanel implements Refreshable {
             admin.deleteAssignment(assignment.id());
             return true;
         }, done -> refresh(),
-                error -> Dialogs.error(navigator.window(), "Delete assignment", error));
+                error -> Dialogs.error(navigator.window(), I18n.tr("admin.assignments.delete.title"), error));
     }
 
     private record Data(java.util.List<AdminDaos.UserRow> users,

@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.ui.views;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.quiz.Answers;
 import com.kayde.quizrenderer.core.quiz.Grades;
 import com.kayde.quizrenderer.core.quiz.Question;
@@ -62,14 +64,14 @@ public final class ResultsPanel extends JPanel {
                                       Grades.GradeBand grade) {
         JPanel row = new JPanel();
         row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
-        row.add(metric("Score", Math.round(score) + "%", grade.color()));
+        row.add(metric(I18n.tr("results.score"), Math.round(score) + "%", grade.color()));
         row.add(Panels.gap(32));
-        row.add(metric("Correct", correctCount + " of " + total, null));
+        row.add(metric(I18n.tr("results.correct"), I18n.tr("results.correctValue", correctCount, total), null));
         row.add(Panels.gap(32));
-        row.add(metric("Grade", grade.grade() + " · " + grade.description(), grade.color()));
+        row.add(metric(I18n.tr("results.grade"),
+                I18n.tr("results.gradeValue", grade.grade(), grade.localizedDescription()), grade.color()));
         row.add(Panels.gap(32));
-        row.add(metric("Grade points", grade.gradePoint() == null ? "—"
-                : String.format("%.1f", grade.gradePoint()), null));
+        row.add(metric(I18n.tr("results.gradePoints"), grade.localizedGradePoint(), null));
         return row;
     }
 
@@ -88,19 +90,17 @@ public final class ResultsPanel extends JPanel {
     private static List<JLabel> notes(boolean guest, boolean offline, Delivery delivery) {
         List<JLabel> notes = new ArrayList<>();
         if (guest) {
-            notes.add(coloured("Completed in guest mode — this attempt is not saved.",
+            notes.add(coloured(I18n.tr("results.guestNote"),
                     Palette.mutedText()));
         } else if (offline) {
-            notes.add(coloured("Saved offline — it will sync when the connection returns.",
+            notes.add(coloured(I18n.tr("results.offlineNote"),
                     Palette.warning()));
         }
         if (delivery != null && delivery.app() != null) {
             boolean delivered = "DELIVERED".equals(delivery.status());
             notes.add(coloured(delivered
-                            ? "Result sent to " + appLabel(delivery.app())
-                            + " — it counts toward your progress there."
-                            : "Could not reach " + appLabel(delivery.app())
-                            + " — the result will be sent again automatically.",
+                            ? I18n.tr("results.delivered", appLabel(delivery.app()))
+                            : I18n.tr("results.notDelivered", appLabel(delivery.app())),
                     delivered ? Palette.success() : Palette.warning()));
         }
         return notes;
@@ -111,7 +111,7 @@ public final class ResultsPanel extends JPanel {
     }
 
     private static JPanel review(QuizJson quiz, Map<String, Object> responses) {
-        JPanel review = Panels.group("Review");
+        JPanel review = Panels.group(I18n.tr("results.review"));
         int number = 1;
         for (Question question : quiz.questions()) {
             review.add(reviewRow(number, question, responses.get(question.id())), "span, growx, gaptop 8");
@@ -125,17 +125,18 @@ public final class ResultsPanel extends JPanel {
         Color tone = correct ? Palette.success() : Palette.danger();
 
         JPanel row = new JPanel(new MigLayout("fillx, wrap 1, insets 0, gapy 2", "[grow]"));
-        row.add(Labels.of(number + ". " + (correct ? "Correct" : "Incorrect"),
+        row.add(Labels.of(I18n.tr("results.question", number,
+                correct ? I18n.tr("results.answer.correct") : I18n.tr("results.answer.incorrect")),
                 Typography.bold(), tone), "growx");
 
         MarkdownPane prompt = new MarkdownPane(true);
         prompt.setMarkdown(question.text() == null ? "" : question.text());
         row.add(prompt, "growx");
 
-        row.add(Labels.small("Your answer: " + Answers.answerLabel(question, response)), "growx");
+        row.add(Labels.small(I18n.tr("results.yourAnswer", Answers.answerLabel(question, response))), "growx");
 
         if (!correct && question.explanation() != null && !question.explanation().isBlank()) {
-            row.add(Labels.small("Explanation"), "gaptop 4");
+            row.add(Labels.small(I18n.tr("results.explanation")), "gaptop 4");
             MarkdownPane explanation = new MarkdownPane(true);
             explanation.setMarkdown(question.explanation());
             row.add(explanation, "growx");
@@ -148,16 +149,16 @@ public final class ResultsPanel extends JPanel {
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, UiMetrics.CONTROL_GAP, 0));
 
         if (returnHref != null) {
-            actions.add(button("Return to " + hostOf(returnHref), () -> openBrowser(returnHref)));
+            actions.add(button(I18n.tr("results.returnTo", hostOf(returnHref)), () -> openBrowser(returnHref)));
         }
         if (onDashboard != null) {
-            actions.add(button(guest ? "Browse quizzes" : "Dashboard", onDashboard));
+            actions.add(button(guest ? I18n.tr("results.browseQuizzes") : I18n.tr("nav.view.dashboard"), onDashboard));
         }
         if (onDetails != null) {
-            actions.add(button("Quiz details", onDetails));
+            actions.add(button(I18n.tr("results.quizDetails"), onDetails));
         }
         if (onRetake != null) {
-            actions.add(button(retakeLabel == null ? "Retake quiz" : retakeLabel, onRetake));
+            actions.add(button(retakeLabel == null ? I18n.tr("quizzes.detail.retake") : retakeLabel, onRetake));
         }
         return actions;
     }

@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.core.update;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kayde.quizrenderer.App;
@@ -97,11 +99,10 @@ public final class GitHubUpdater {
                 .build();
         HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() == 404) {
-            throw new IOException("No public GitHub release is accessible for " + REPOSITORY
-                    + ". The repository must be public and have a published release.");
+            throw new IOException(I18n.tr("update.error.noRelease", REPOSITORY));
         }
         if (response.statusCode() != 200) {
-            throw new IOException("GitHub release check failed with HTTP " + response.statusCode() + ".");
+            throw new IOException(I18n.tr("update.error.httpCheck", response.statusCode()));
         }
 
         JsonNode releaseJson = JSON.readTree(response.body());
@@ -111,25 +112,25 @@ public final class GitHubUpdater {
 
         String assetName = "quiz-renderer-java-" + version + "-windows-x64.zip";
         JsonNode assets = releaseJson.path("assets");
-        if (!assets.isArray()) throw new IOException("GitHub release has no assets array.");
+        if (!assets.isArray()) throw new IOException(I18n.tr("update.error.noAssets"));
         for (JsonNode asset : assets) {
             if (!assetName.equals(asset.path("name").asText())) continue;
             URI downloadUri = parseDownloadUri(requiredText(asset, "browser_download_url"));
             String digest = requiredText(asset, "digest");
             if (!digest.matches("(?i)^sha256:[0-9a-f]{64}$")) {
-                throw new IOException("Release asset is missing a valid GitHub SHA-256 digest.");
+                throw new IOException(I18n.tr("update.error.noDigest"));
             }
             return Optional.of(new Release(
                     tag, version, downloadUri, digest.substring("sha256:".length()).toLowerCase(),
                     releaseJson.path("body").asText("")));
         }
-        throw new IOException("Release " + tag + " is missing " + assetName + ".");
+        throw new IOException(I18n.tr("update.error.assetMissing", tag, assetName));
     }
 
     public PreparedUpdate downloadAndStage(Release release, IntConsumer progress)
             throws IOException, InterruptedException {
         Path installRoot = installationRoot().orElseThrow(() ->
-                new IOException("In-place updates are available only from an installed app image."));
+                new IOException(I18n.tr("update.error.notInstalled")));
         Files.createDirectories(UPDATE_DIRECTORY);
 
         Path partialArchive = UPDATE_DIRECTORY.resolve("quiz-renderer-java-update.zip.part");
@@ -147,7 +148,7 @@ public final class GitHubUpdater {
         HttpResponse<InputStream> response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
         if (response.statusCode() != 200) {
             try (InputStream ignored = response.body()) {
-                throw new IOException("Release download failed with HTTP " + response.statusCode() + ".");
+                throw new IOException(I18n.tr("update.error.httpDownload", response.statusCode()));
             }
         }
 
@@ -157,7 +158,7 @@ public final class GitHubUpdater {
              DigestInputStream digestInput = new DigestInputStream(input, sha256())) {
             long totalBytes = response.headers().firstValueAsLong("Content-Length").orElse(-1);
             if (totalBytes > MAX_DOWNLOAD_BYTES) {
-                throw new IOException("Release archive exceeds the download size limit.");
+                throw new IOException(I18n.tr("update.error.downloadSize"));
             }
             byte[] buffer = new byte[64 * 1024];
             long downloaded = 0;
@@ -167,7 +168,7 @@ public final class GitHubUpdater {
                 output.write(buffer, 0, read);
                 downloaded += read;
                 if (downloaded > MAX_DOWNLOAD_BYTES) {
-                    throw new IOException("Release archive exceeds the download size limit.");
+                    throw new IOException(I18n.tr("update.error.downloadSize"));
                 }
                 int currentProgress = totalBytes > 0
                         ? (int) Math.min(99, downloaded * 100 / totalBytes)
@@ -179,7 +180,7 @@ public final class GitHubUpdater {
             }
             String actualDigest = HexFormat.of().formatHex(digestInput.getMessageDigest().digest());
             if (!actualDigest.equalsIgnoreCase(release.sha256())) {
-                throw new IOException("Downloaded release failed its SHA-256 integrity check.");
+                throw new IOException(I18n.tr("update.error.integrity"));
             }
             progress.accept(100);
         } catch (IOException e) {
@@ -197,7 +198,7 @@ public final class GitHubUpdater {
         if (!Files.isRegularFile(stagedDirectory.resolve(EXECUTABLE))
                 || !Files.isDirectory(stagedDirectory.resolve("app"))) {
             deleteTree(stagedDirectory);
-            throw new IOException("Release archive is not a Quiz Renderer Windows app image.");
+            throw new IOException(I18n.tr("update.error.notAppImage"));
         }
 
         Path applyScript = UPDATE_DIRECTORY.resolve("apply-update.ps1");
@@ -207,7 +208,7 @@ public final class GitHubUpdater {
 
     public void startApplier(PreparedUpdate update) throws IOException {
         if (!System.getProperty("os.name").toLowerCase().contains("win")) {
-            throw new IOException("In-place update installation is supported only on Windows.");
+            throw new IOException(I18n.tr("update.error.windowsOnly"));
         }
         new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-WindowStyle", "Hidden", "-File", update.applyScript().toString())
@@ -256,7 +257,7 @@ public final class GitHubUpdater {
     private static String requiredText(JsonNode node, String field) throws IOException {
         String value = node.path(field).asText(null);
         if (value == null || value.isBlank()) {
-            throw new IOException("GitHub release response is missing " + field + ".");
+            throw new IOException(I18n.tr("update.error.fieldMissing", field));
         }
         return value;
     }
@@ -267,11 +268,11 @@ public final class GitHubUpdater {
             if (!"https".equalsIgnoreCase(uri.getScheme())
                     || !"github.com".equalsIgnoreCase(uri.getHost())
                     || !uri.getPath().startsWith("/" + REPOSITORY + "/releases/download/")) {
-                throw new IOException("GitHub returned an unexpected release download URL.");
+                throw new IOException(I18n.tr("update.error.unexpectedUrl"));
             }
             return uri;
         } catch (IllegalArgumentException e) {
-            throw new IOException("GitHub returned an invalid release download URL.", e);
+            throw new IOException(I18n.tr("update.error.invalidUrl", e));
         }
     }
 
@@ -279,7 +280,7 @@ public final class GitHubUpdater {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
-            throw new IOException("SHA-256 is unavailable.", e);
+            throw new IOException(I18n.tr("update.error.shaUnavailable", e));
         }
     }
 
@@ -292,11 +293,11 @@ public final class GitHubUpdater {
             byte[] buffer = new byte[64 * 1024];
             while ((entry = zip.getNextEntry()) != null) {
                 if (++entries > MAX_ARCHIVE_ENTRIES || entry.getName().isBlank()) {
-                    throw new IOException("Release archive contains an invalid number of entries.");
+                    throw new IOException(I18n.tr("update.error.entryCount"));
                 }
                 Path target = destination.resolve(entry.getName()).normalize();
                 if (!target.startsWith(destination)) {
-                    throw new IOException("Release archive contains an unsafe path.");
+                    throw new IOException(I18n.tr("update.error.unsafePath"));
                 }
                 if (entry.isDirectory()) {
                     Files.createDirectories(target);
@@ -309,7 +310,7 @@ public final class GitHubUpdater {
                         while ((read = zip.read(buffer)) != -1) {
                             extractedBytes += read;
                             if (extractedBytes > MAX_EXTRACTED_BYTES) {
-                                throw new IOException("Release archive exceeds the extraction size limit.");
+                                throw new IOException(I18n.tr("update.error.extractSize"));
                             }
                             output.write(buffer, 0, read);
                         }

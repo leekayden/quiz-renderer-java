@@ -35,7 +35,7 @@ import java.util.Locale;
 public final class AccountView extends JPanel implements Refreshable {
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter
-            .ofPattern("d MMM yyyy, HH:mm", Locale.getDefault());
+            .ofPattern(I18n.tr("account.date.time"), Locale.getDefault());
 
     private final Navigator navigator;
     private final AppContext ctx;
@@ -61,7 +61,7 @@ public final class AccountView extends JPanel implements Refreshable {
         }
         SessionUser user = ctx.user();
         Panels.clear(body);
-        body.add(Labels.muted("Reading session details…"));
+        body.add(Labels.muted(I18n.tr("account.loading")));
         Tasks.run("Account details",
                 () -> new Details(ctx.auth.sessionInfo(),
                         ctx.auth.linkedSignInMethods(user.id())),
@@ -77,32 +77,29 @@ public final class AccountView extends JPanel implements Refreshable {
         JPanel card = Panels.card();
         card.add(Labels.subtitle(user.displayName()), "growx");
         card.add(Labels.muted(user.email()), "growx");
-        card.add(Badges.pill(user.isAdmin() ? "Administrator" : "Student",
+        card.add(Badges.pill(user.isAdmin() ? I18n.tr("sidebar.role.admin") : I18n.tr("sidebar.role.student"),
                 user.isAdmin() ? Palette.accent() : Palette.mutedText()), "gaptop 6");
 
         card.add(Panels.separator(), "growx, gaptop 12, gapbottom 10");
 
-        card.add(row("Signed in with", ctx.auth.signInMethod()), "growx");
-        card.add(row("Signed in via", clientText(details.session())), "growx, gaptop 6");
-        card.add(row("Session started", when(details.session() == null
+        card.add(row(I18n.tr("account.signedInWith"), methodText(ctx.auth.signInMethod())), "growx");
+        card.add(row(I18n.tr("account.signedInVia"), clientText(details.session())), "growx, gaptop 6");
+        card.add(row(I18n.tr("account.sessionStarted"), when(details.session() == null
                 ? null : details.session().createdAt())), "growx, gaptop 6");
-        card.add(row("Session expires", when(details.session() == null
+        card.add(row(I18n.tr("account.sessionExpires"), when(details.session() == null
                 ? null : details.session().expiresAt())), "growx, gaptop 6");
-        card.add(row("Linked sign-in methods", methodsText(details.methods())),
+        card.add(row(I18n.tr("account.linkedMethods"), methodsText(details.methods())),
                 "growx, gaptop 6");
 
         if (details.session() == null) {
-            card.add(Labels.small("Session details need the database; they will appear "
-                    + "once the connection is back."), "growx, gaptop 10");
+            card.add(Labels.small(I18n.tr("account.sessionUnavailable")), "growx, gaptop 10");
         }
 
         AuthService.SessionInfo session = details.session();
         String note = session == null ? ""
                 : session.fromDesktopClient()
-                ? "This session lives in the shared session table, so the web app "
-                        + "accepts it too."
-                : "A session started in the web app works here as well — signing out "
-                        + "here ends it for both.";
+                ? I18n.tr("account.note.desktop")
+                : I18n.tr("account.note.web");
         if (!note.isEmpty()) {
             card.add(Labels.small(note), "growx, gaptop 10");
         }
@@ -110,27 +107,36 @@ public final class AccountView extends JPanel implements Refreshable {
         card.add(actions(false), "growx, gaptop 16");
         body.add(card, "growx");
 
-        body.add(Labels.small("Signing out closes this window and returns you to "
-                + "the sign-in screen."), "growx, gaptop 10");
+        body.add(Labels.small(I18n.tr("account.signOutNote")), "growx, gaptop 10");
+    }
+
+    /** The stored sign-in method is an English label; known ones are translated. */
+    private static String methodText(String method) {
+        if (AuthService.METHOD_PASSWORD.equals(method)) return I18n.tr("account.method.password");
+        if (AuthService.METHOD_GOOGLE.equals(method)) return I18n.tr("account.method.google");
+        if (AuthService.METHOD_HANDOFF.equals(method)) return I18n.tr("account.method.handoff");
+        if (AuthService.METHOD_REMEMBERED.equals(method)) return I18n.tr("account.method.remembered");
+        if (AuthService.METHOD_OTHER.equals(method)) return I18n.tr("account.method.other");
+        return method;
     }
 
     private String clientText(AuthService.SessionInfo session) {
         if (session == null) {
-            return "Unknown";
+            return I18n.tr("account.client.unknown");
         }
         if (session.fromDesktopClient()) {
-            return "Quiz Renderer desktop client";
+            return I18n.tr("account.client.desktop");
         }
         String agent = session.userAgent();
-        return agent == null || agent.isBlank() ? "The web app" : "Another client";
+        return agent == null || agent.isBlank() ? I18n.tr("account.client.web") : I18n.tr("account.client.other");
     }
 
     private String methodsText(List<String> methods) {
         if (methods == null) {
-            return "Unknown — database unavailable";
+            return I18n.tr("account.methods.unknown");
         }
         if (methods.isEmpty()) {
-            return "None linked";
+            return I18n.tr("account.methods.none");
         }
         return String.join(", ", methods);
     }
@@ -140,11 +146,10 @@ public final class AccountView extends JPanel implements Refreshable {
     private void renderGuest() {
         Panels.clear(body);
         JPanel card = Panels.card();
-        card.add(Labels.subtitle("Browsing as a guest"), "growx");
-        card.add(Labels.muted("No account is signed in."), "growx");
+        card.add(Labels.subtitle(I18n.tr("account.guest.title")), "growx");
+        card.add(Labels.muted(I18n.tr("account.guest.noAccount")), "growx");
         card.add(Panels.separator(), "growx, gaptop 12, gapbottom 10");
-        card.add(Labels.body("Guest attempts are not saved, and quizzes that need an "
-                + "account stay closed."), "growx");
+        card.add(Labels.body(I18n.tr("account.guest.note")), "growx");
         card.add(actions(true), "growx, gaptop 16");
         body.add(card, "growx");
     }
@@ -179,7 +184,7 @@ public final class AccountView extends JPanel implements Refreshable {
 
     private static String when(Instant instant) {
         if (instant == null) {
-            return "Unknown";
+            return I18n.tr("account.client.unknown");
         }
         return WHEN.format(instant.atZone(ZoneId.systemDefault()));
     }

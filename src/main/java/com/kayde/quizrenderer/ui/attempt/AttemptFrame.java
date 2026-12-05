@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.db.AttemptDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.core.quiz.Expiry;
@@ -78,7 +79,7 @@ public final class AttemptFrame extends JFrame {
 
     private AttemptFrame(Window owner, Navigator navigator, AppContext ctx, String quizId,
                          String attemptId, int startIndex) {
-        super("Quiz attempt");
+        super(I18n.tr("attempt.title"));
         this.navigator = navigator;
         this.ctx = ctx;
         this.quizId = quizId;
@@ -131,11 +132,11 @@ public final class AttemptFrame extends JFrame {
     // ── loading and guards ──────────────────────────────────────────────────
 
     private void boot() {
-        swap(loadingCard("Loading quiz…"), CARD_LOADING);
+        swap(loadingCard(I18n.tr("attempt.loading")), CARD_LOADING);
         Tasks.run("Load quiz", () -> quizzes.findDetail(quizId), loaded -> {
             detail = loaded;
             if (detail == null) {
-                showMessage("Quiz not found.", null, null);
+                showMessage(I18n.tr("attempt.notFound"), null, null);
                 return;
             }
             if (Expiry.isExpired(detail.row().expiresAt())) {
@@ -147,8 +148,8 @@ public final class AttemptFrame extends JFrame {
                 return;
             }
             start();
-        }, error -> showMessage("Could not load the quiz.\n" + Dialogs.describe(error),
-                "Close", this::dispose));
+        }, error -> showMessage(I18n.tr("attempt.loadFailed", Dialogs.describe(error)),
+                I18n.tr("common.close"), this::dispose));
     }
 
     private boolean requiresAccessCode() {
@@ -178,14 +179,14 @@ public final class AttemptFrame extends JFrame {
         String problem = null;
         while (true) {
             JPanel panel = new JPanel(new MigLayout("insets 8, wrap 1", "[grow]"));
-            panel.add(Labels.body(detail.row().title() + " is protected."), "growx");
+            panel.add(Labels.body(I18n.tr("attempt.access.protected", detail.row().title())), "growx");
             panel.add(problem == null
-                    ? Labels.small("Enter the access code to continue.")
+                    ? Labels.small(I18n.tr("attempt.access.prompt"))
                     : Dialogs.inlineError(problem), "growx");
             panel.add(field, "growx, gaptop 6");
             field.selectAll();
 
-            int choice = JOptionPane.showConfirmDialog(this, panel, "Access code required",
+            int choice = JOptionPane.showConfirmDialog(this, panel, I18n.tr("attempt.access.title"),
                     JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
             if (choice != JOptionPane.OK_OPTION) {
                 return false;
@@ -195,21 +196,20 @@ public final class AttemptFrame extends JFrame {
                 ctx.markUnlocked(detail.row().id());
                 return true;
             }
-            problem = "That code is not correct. Try again.";
+            problem = I18n.tr("attempt.access.wrong");
             field.setText("");
         }
     }
 
     private void showArchived() {
         JPanel panel = Panels.column();
-        panel.add(Labels.title("Quiz archived"), "alignx center");
+        panel.add(Labels.title(I18n.tr("attempt.archived.title")), "alignx center");
         panel.add(Labels.description(detail.row().title()), "alignx center");
-        panel.add(Labels.muted("This quiz expired on "
-                + Expiry.formatDate(detail.row().expiresAt())
-                + ". New attempts are disabled."), "alignx center");
+        panel.add(Labels.muted(I18n.tr("attempt.archived.note",
+                Expiry.formatDate(detail.row().expiresAt()))), "alignx center");
         JPanel wrap = Panels.page();
         wrap.add(panel, "alignx center, aligny center");
-        JButton back = Buttons.secondary("Back to quiz", () -> {
+        JButton back = Buttons.secondary(I18n.tr("attempt.backToQuiz"), () -> {
             dispose();
             navigator.openQuizDetail(detail.row().id());
         });
@@ -254,15 +254,15 @@ public final class AttemptFrame extends JFrame {
         boolean guest = !ctx.isLoggedIn();
         Tasks.run("Start attempt", () -> resolveAttempt(guest),
                 attempt -> startWith(AttemptSession.of(ctx, detail, attempt, guest)),
-                error -> showMessage("Could not start the attempt.\n" + Dialogs.describe(error),
-                        "Close", this::dispose));
+                error -> showMessage(I18n.tr("attempt.startFailed", Dialogs.describe(error)),
+                        I18n.tr("common.close"), this::dispose));
     }
 
     /** Puts a session on screen: the cover notes for a fresh attempt, the workspace otherwise. */
     private void startWith(AttemptSession ready) {
         session = ready;
         drafts = new DraftSaver(session);
-        setTitle(ready.detail().row().title() + " · Attempt");
+        setTitle(I18n.tr("attempt.windowTitle", ready.detail().row().title()));
         index = Math.max(0, Math.min(startIndex, session.questionCount() - 1));
         boolean showCover = !session.quiz().coverNotes().isEmpty()
                 && !session.resumed()
@@ -478,9 +478,9 @@ public final class AttemptFrame extends JFrame {
             return;
         }
         if (confirmUnanswered && session.unansweredCount() > 0) {
-            boolean go = Dialogs.confirm(this, "Submit quiz",
-                    session.unansweredCount() + " question(s) have no answer. "
-                            + "Submit anyway?", "Submit");
+            boolean go = Dialogs.confirm(this, I18n.tr("attempt.submit"),
+                    I18n.plural("attempt.submit.unanswered", session.unansweredCount()),
+                    I18n.tr("attempt.submit.confirm"));
             if (!go) {
                 return;
             }
@@ -505,8 +505,8 @@ public final class AttemptFrame extends JFrame {
             if (workspace != null) {
                 workspace.setBusy(false);
             }
-            Dialogs.error(this, "Submit quiz", "The attempt could not be submitted.\n"
-                    + Dialogs.describe(error) + "\n\nYour answers are still in this window.");
+            Dialogs.error(this, I18n.tr("attempt.submit"), I18n.tr("attempt.submit.failed",
+                    Dialogs.describe(error)));
             startTimer();
         });
     }
@@ -514,7 +514,7 @@ public final class AttemptFrame extends JFrame {
     private void showResults(AttemptSession.Outcome outcome) {
         ResultsPanel results = new ResultsPanel(session.quiz(), session.responses(),
                 outcome.score(), outcome.correctCount(), session.guest(), outcome.offline(),
-                outcome.delivery(), null, "Retake quiz",
+                outcome.delivery(), null, I18n.tr("quizzes.detail.retake"),
                 this::retake,
                 () -> {
                     dispose();
@@ -549,15 +549,14 @@ public final class AttemptFrame extends JFrame {
                     drafts = new DraftSaver(session);
                     buildWorkspace();
                 },
-                error -> Dialogs.error(this, "Retake quiz",
-                        "Could not start a new attempt.\n" + Dialogs.describe(error)));
+                error -> Dialogs.error(this, I18n.tr("quizzes.detail.retake"),
+                        I18n.tr("attempt.retakeFailed", Dialogs.describe(error))));
     }
 
     private void closeRequested() {
         if (session != null && !session.submitted() && session.answeredCount() > 0) {
-            boolean leave = Dialogs.confirmDestructive(this, "Leave the attempt?",
-                    "Your answers are saved as a draft and you can resume later. "
-                            + "Leave the attempt now?", "Leave");
+            boolean leave = Dialogs.confirmDestructive(this, I18n.tr("attempt.leave.title"),
+                    I18n.tr("attempt.leave.message"), I18n.tr("attempt.leave.confirm"));
             if (!leave) {
                 return;
             }

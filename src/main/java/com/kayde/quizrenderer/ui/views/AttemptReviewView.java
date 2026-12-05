@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.ui.views;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.db.AttemptDao;
 import com.kayde.quizrenderer.core.quiz.Answers;
 import com.kayde.quizrenderer.core.quiz.Grades;
@@ -27,7 +29,7 @@ import java.util.List;
 public final class AttemptReviewView extends JPanel {
 
     private static final DateTimeFormatter SUBMITTED =
-            DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm");
+            DateTimeFormatter.ofPattern(I18n.tr("attempts.review.date"));
 
     private final Navigator navigator;
     private final AppContext ctx;
@@ -43,20 +45,20 @@ public final class AttemptReviewView extends JPanel {
 
     public void load(String attemptId) {
         Panels.clear(body);
-        body.add(Labels.muted("Loading attempt…"));
+        body.add(Labels.muted(I18n.tr("attempts.review.loading")));
         Tasks.run("Attempt review", () -> attempts.findForReview(ctx.user().id(), attemptId),
                 bundle -> {
                     Panels.clear(body);
                     if (bundle == null || bundle.quizDetail() == null) {
-                        body.add(Labels.muted("Attempt not found."));
+                        body.add(Labels.muted(I18n.tr("attempts.review.notFound")));
                         return;
                     }
                     render(bundle);
                 },
                 error -> {
                     Panels.clear(body);
-                    body.add(Dialogs.inlineError("Could not load the attempt: "
-                            + Dialogs.describe(error)));
+                    body.add(Dialogs.inlineError(I18n.tr("attempts.review.loadError",
+                            Dialogs.describe(error))));
                 });
     }
 
@@ -64,7 +66,7 @@ public final class AttemptReviewView extends JPanel {
         AttemptDao.AttemptRow attempt = bundle.attempt();
         var detail = bundle.quizDetail();
 
-        body.add(Buttons.back("Back to attempts", () -> navigator.show(View.ATTEMPTS)));
+        body.add(Buttons.back(I18n.tr("attempts.review.back"), () -> navigator.show(View.ATTEMPTS)));
 
         QuizJson raw = detail.quizJson();
         List<Question> ordered = raw.shuffleQuestionsOrDefault()
@@ -81,16 +83,15 @@ public final class AttemptReviewView extends JPanel {
 
         double score = attempt.score() == null ? 0 : attempt.score();
         Grades.GradeBand grade = Grades.forScore(score);
-        String submitted = attempt.submittedAt() == null ? "not recorded"
+        String submitted = attempt.submittedAt() == null ? I18n.tr("attempts.review.notRecorded")
                 : SUBMITTED.format(attempt.submittedAt().atZone(ZoneId.systemDefault()));
 
         body.add(Labels.title(detail.row().title()), "gaptop 8");
-        body.add(Labels.description("Submitted " + submitted + " · Grade " + grade.grade()
-                + " (" + grade.description() + ", "
-                + (grade.gradePoint() == null ? "—" : String.format("%.1f", grade.gradePoint()))
-                + " grade points)"));
+        body.add(Labels.description(I18n.tr("attempts.review.summary", submitted, grade.grade(),
+                grade.localizedDescription(),
+                grade.gradePoint() == null ? "—" : grade.localizedGradePoint())));
         body.add(new ResultsPanel(quiz, attempt.responses(), score, correctCount,
-                        false, false, null, null, "Retake quiz",
+                        false, false, null, null, I18n.tr("quizzes.detail.retake"),
                         () -> AttemptFlow.open(navigator, ctx, detail.row().id(), null),
                         () -> navigator.show(View.DASHBOARD),
                         () -> navigator.openQuizDetail(detail.row().id())),

@@ -11,3 +11,6 @@ out/
 
 # Agent session state (backups, plans)
 .zcode/
+
+# Browser-tool screenshots and logs
+.playwright-mcp/

@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.components;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.theme.Palette;
 
 import javax.swing.JLabel;
@@ -20,8 +21,6 @@ import java.awt.Dimension;
  * Destructive confirmations put the focus on Cancel.
  */
 public final class Dialogs {
-
-    private static final String CANCEL = "Cancel";
 
     private Dialogs() {
     }
@@ -87,7 +86,7 @@ public final class Dialogs {
     /** Root-cause message, never a stack trace. */
     public static String describe(Throwable error) {
         if (error == null) {
-            return "Unknown error.";
+            return I18n.tr("common.unknownError");
         }
         Throwable cause = error;
         while (cause.getCause() != null && cause.getCause() != cause) {
@@ -95,7 +94,7 @@ public final class Dialogs {
         }
         String message = cause.getMessage();
         if (message == null || message.isBlank()) {
-            return cause.getClass().getSimpleName() + " (no details available)";
+            return cause.getClass().getSimpleName() + " (" + I18n.tr("dialogs.noDetails") + ")";
         }
         return message;
     }
@@ -109,7 +108,7 @@ public final class Dialogs {
 
     private static boolean choose(Component parent, String title, String message,
                                   String confirmLabel, int messageType) {
-        Object[] options = {confirmLabel, CANCEL};
+        Object[] options = {confirmLabel, I18n.tr("common.cancel")};
         int choice = JOptionPane.showOptionDialog(parent, message, title,
                 JOptionPane.DEFAULT_OPTION, messageType, null, options, options[1]);
         return choice == 0;

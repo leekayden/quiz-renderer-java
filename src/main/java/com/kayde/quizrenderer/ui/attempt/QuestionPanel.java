@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.quiz.Answers;
 import com.kayde.quizrenderer.core.quiz.Question;
 import com.kayde.quizrenderer.ui.answer.AnswerEditors;
@@ -26,8 +27,8 @@ import java.awt.Color;
  */
 final class QuestionPanel extends JPanel {
 
-    private final JButton check = new JButton("Check answer");
-    private final JButton clear = new JButton("Clear");
+    private final JButton check = new JButton(I18n.tr("question.check"));
+    private final JButton clear = new JButton(I18n.tr("question.clearButton"));
     private final JPanel actions = Panels.row(check, clear);
     private final JComponent editor;
     private final int questionIndex;
@@ -83,13 +84,14 @@ final class QuestionPanel extends JPanel {
 
     private String points() {
         double points = question.pointsOrDefault();
-        String number = points == Math.rint(points)
-                ? String.valueOf((long) points) : String.valueOf(points);
-        return number + " points";
+        String number = java.text.NumberFormat.getInstance(I18n.locale()).format(points);
+        return points == Math.rint(points)
+                ? I18n.plural("question.points", (long) points)
+                : I18n.tr("question.points.other", number);
     }
 
     private JPanel hint() {
-        JPanel panel = Panels.group("Hint");
+        JPanel panel = Panels.group(I18n.tr("question.hint"));
         MarkdownPane pane = new MarkdownPane(true);
         pane.setMarkdown(question.hint());
         panel.add(pane, "span, growx");
@@ -99,7 +101,7 @@ final class QuestionPanel extends JPanel {
     private JPanel feedback(boolean correct) {
         Color tone = correct ? Palette.success() : Palette.danger();
         JPanel panel = new JPanel(new MigLayout("fillx, wrap 1, insets 0, gapy 2", "[grow]"));
-        panel.add(Labels.of(correct ? "Correct" : "Incorrect", Typography.bold(), tone), "growx");
+        panel.add(Labels.of(correct ? I18n.tr("question.correct") : I18n.tr("question.incorrect"), Typography.bold(), tone), "growx");
         if (!correct && question.explanation() != null && !question.explanation().isBlank()) {
             MarkdownPane explanation = new MarkdownPane(true);
             explanation.setMarkdown(question.explanation());

@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.db.AttemptDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
@@ -203,7 +205,7 @@ class AttemptKeyboardTest {
 
     @Test
     void withEveryQuestionShownADigitAnswersTheCardThatHoldsTheKeyboard() throws Exception {
-        clickMenuItem("All questions");
+        clickMenuItem(I18n.tr("question.all"));
 
         focus(checkBoxes().get(0));
         digit(1);

@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.components;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.UiMetrics;
 
 import javax.swing.JButton;
@@ -18,8 +19,8 @@ import java.util.function.IntConsumer;
 public final class Pager extends JPanel {
 
     private final IntConsumer onPage;
-    private final JButton previous = Buttons.secondary("Previous", null);
-    private final JButton next = Buttons.secondary("Next", null);
+    private final JButton previous = Buttons.secondary(I18n.tr("pager.previous"), null);
+    private final JButton next = Buttons.secondary(I18n.tr("pager.next"), null);
     private final JLabel status = Labels.muted(" ");
 
     private int page = 1;
@@ -34,8 +35,8 @@ public final class Pager extends JPanel {
         next.addActionListener(e -> request(page + 1));
         previous.setMnemonic(KeyEvent.VK_P);
         next.setMnemonic(KeyEvent.VK_N);
-        Buttons.describe(previous, "Previous page", "Shows the previous page of results");
-        Buttons.describe(next, "Next page", "Shows the next page of results");
+        Buttons.describe(previous, I18n.tr("pager.previousName"), I18n.tr("pager.previousDescription"));
+        Buttons.describe(next, I18n.tr("pager.nextName"), I18n.tr("pager.nextDescription"));
         add(previous);
         add(status);
         add(next);
@@ -71,7 +72,7 @@ public final class Pager extends JPanel {
         }
         long from = (long) (page - 1) * pageSize + 1;
         long to = Math.min(total, (long) page * pageSize);
-        status.setText("Page " + page + " of " + pages + " · " + from + "–" + to + " of " + total);
+        status.setText(I18n.tr("pager.status", page, pages, from, to, total));
         previous.setEnabled(page > 1);
         next.setEnabled(page < pages);
     }

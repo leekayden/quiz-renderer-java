@@ -1,7 +1,11 @@
 package com.kayde.quizrenderer.core.quiz;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import java.awt.Color;
+import java.text.NumberFormat;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Polytechnic grading scale (lib/grades.ts): a 0–100 score maps to a letter
@@ -12,8 +16,24 @@ public final class Grades {
     public record GradeBand(String grade, String description, Double gradePoint,
                             Integer minScore, Color color) {
 
+        /** Stable ascii id of the band, the key of its translated description. */
+        public String id() {
+            return grade.toLowerCase(Locale.ROOT).replace("+", "_plus");
+        }
+
+        /** The band's description in the interface language. */
+        public String localizedDescription() {
+            return I18n.tr("grade.desc." + id());
+        }
+
+        /** The grade point in the interface language's number format; empty when there is none. */
+        public String localizedGradePoint() {
+            return gradePoint == null
+                    ? "" : NumberFormat.getInstance(I18n.locale()).format(gradePoint);
+        }
+
         public String rangeLabel() {
-            if (minScore == null) return "n/a";
+            if (minScore == null) return I18n.tr("grade.range.na");
             if ("Distinction".equals(grade)) return "85–100";
             if ("F".equals(grade)) return "0–49";
             return minScore + "–" + (minScore + 4);

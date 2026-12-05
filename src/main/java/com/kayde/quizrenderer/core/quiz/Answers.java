@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.core.quiz;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -109,7 +110,7 @@ public final class Answers {
                     .map(id -> labelOf(q.options(), String.valueOf(id)))
                     .reduce((a, b) -> a + ", " + b).orElse("—");
             case Question.TYPE_TRUE_FALSE ->
-                    response instanceof Boolean b ? (b ? "True" : "False") : "—";
+                    response instanceof Boolean b ? (b ? I18n.tr("answer.true") : I18n.tr("answer.false")) : "—";
             case Question.TYPE_SHORT_ANSWER -> String.valueOf(response);
             case Question.TYPE_ORDERING -> ((List<?>) response).stream()
                     .map(id -> labelOf(q.items(), String.valueOf(id)))

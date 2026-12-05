@@ -1,6 +1,7 @@
 package com.kayde.quizrenderer.core.quiz;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.kayde.quizrenderer.core.i18n.I18n;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,10 +38,10 @@ public final class QuizValidator {
         try {
             root = com.kayde.quizrenderer.core.util.Json.mapper().readTree(rawJson);
         } catch (Exception e) {
-            return Result.invalid(List.of("Invalid JSON string"));
+            return Result.invalid(List.of(I18n.tr("validation.invalidJson")));
         }
         if (!root.isObject()) {
-            return Result.invalid(List.of(" — Quiz JSON must be an object"));
+            return Result.invalid(List.of(I18n.tr("validation.rootObject", "")));
         }
         return validate(root);
     }
@@ -53,35 +54,35 @@ public final class QuizValidator {
         JsonNode coverNotes = n.get("coverNotes");
         if (coverNotes != null && !coverNotes.isNull()) {
             if (!coverNotes.isArray()) {
-                errors.add("coverNotes — Expected array, received " + kind(coverNotes));
+                errors.add(I18n.tr("validation.coverNotesArray", kind(coverNotes)));
             }
         }
 
         JsonNode feedbackMode = n.get("feedbackMode");
         if (feedbackMode != null && !feedbackMode.isNull()
                 && (!feedbackMode.isTextual() || !FEEDBACK_MODES.contains(feedbackMode.asText()))) {
-            errors.add("feedbackMode — Invalid enum value. Expected 'immediate' | 'deferred' | 'none'");
+            errors.add(I18n.tr("validation.feedbackMode"));
         }
 
         JsonNode timeLimit = n.get("timeLimit");
         if (timeLimit != null && !timeLimit.isNull()) {
             if (!timeLimit.isNumber() || timeLimit.asDouble() < 0) {
-                errors.add("timeLimit — Number must be non-negative");
+                errors.add(I18n.tr("validation.timeLimit"));
             }
         }
 
         for (String boolField : List.of("shuffleQuestions", "shuffleOptions")) {
             JsonNode v = n.get(boolField);
             if (v != null && !v.isNull() && !v.isBoolean()) {
-                errors.add(boolField + " — Expected boolean, received " + kind(v));
+                errors.add(I18n.tr("validation.expectedBooleanReceived", boolField, kind(v)));
             }
         }
 
         JsonNode questions = n.get("questions");
         if (questions == null || !questions.isArray()) {
-            errors.add("questions — Required");
+            errors.add(I18n.tr("validation.required", "questions"));
         } else if (questions.isEmpty()) {
-            errors.add("questions — Array must contain at least 1 element(s)");
+            errors.add(atLeast("questions", 1));
         } else {
             for (int i = 0; i < questions.size(); i++) {
                 validateQuestion(questions.get(i), "questions." + i, errors);
@@ -93,7 +94,7 @@ public final class QuizValidator {
 
     private static void validateQuestion(JsonNode q, String path, List<String> errors) {
         if (!q.isObject()) {
-            errors.add(path + " — Expected object");
+            errors.add(I18n.tr("validation.expectedObject", path));
             return;
         }
 
@@ -102,7 +103,7 @@ public final class QuizValidator {
         String typeStr = (type != null && type.isTextual()) ? type.asText() : null;
         if (typeStr == null || !QUESTION_TYPES.contains(typeStr)) {
             String allowed = "single | multiple | true-false | short-answer | ordering | fill-blank | matching";
-            errors.add(path + ".type — Invalid literal value, expected " + allowed);
+            errors.add(I18n.tr("validation.questionType", path, allowed));
             return; // cannot validate type-specific parts further
         }
 
@@ -112,53 +113,53 @@ public final class QuizValidator {
 
         JsonNode points = q.get("points");
         if (points != null && !points.isNull() && (!points.isNumber() || points.asDouble() <= 0)) {
-            errors.add(path + ".points — Number must be greater than 0");
+            errors.add(I18n.tr("validation.pointsPositive", path));
         }
 
         switch (typeStr) {
             case Question.TYPE_SINGLE -> {
                 validateOptions(q.get("options"), path + ".options", errors);
                 if (q.get("answer") == null || !q.get("answer").isTextual()) {
-                    errors.add(path + ".answer — Expected string");
+                    errors.add(I18n.tr("validation.expectedString", path + ".answer"));
                 }
             }
             case Question.TYPE_MULTIPLE -> {
                 validateOptions(q.get("options"), path + ".options", errors);
                 JsonNode answers = q.get("answers");
                 if (answers == null || !answers.isArray()) {
-                    errors.add(path + ".answers — Expected array");
+                    errors.add(I18n.tr("validation.expectedArray", path + ".answers"));
                 } else if (answers.isEmpty()) {
-                    errors.add(path + ".answers — Array must contain at least 1 element(s)");
+                    errors.add(atLeast(path + ".answers", 1));
                 }
             }
             case Question.TYPE_TRUE_FALSE -> {
                 if (q.get("answer") == null || !q.get("answer").isBoolean()) {
-                    errors.add(path + ".answer — Expected boolean");
+                    errors.add(I18n.tr("validation.expectedBoolean", path + ".answer"));
                 }
             }
             case Question.TYPE_SHORT_ANSWER -> {
                 JsonNode answer = q.get("answer");
                 if (answer != null && !answer.isNull() && !answer.isTextual()) {
-                    errors.add(path + ".answer — Expected string");
+                    errors.add(I18n.tr("validation.expectedString", path + ".answer"));
                 }
             }
             case Question.TYPE_ORDERING -> {
                 validateOptions(q.get("items"), path + ".items", errors);
                 JsonNode answer = q.get("answer");
                 if (answer == null || !answer.isArray()) {
-                    errors.add(path + ".answer — Expected array");
+                    errors.add(I18n.tr("validation.expectedArray", path + ".answer"));
                 }
             }
             case Question.TYPE_FILL_BLANK -> {
                 JsonNode answers = q.get("answers");
                 if (answers == null || !answers.isArray()) {
-                    errors.add(path + ".answers — Expected array");
+                    errors.add(I18n.tr("validation.expectedArray", path + ".answers"));
                 } else if (answers.isEmpty()) {
-                    errors.add(path + ".answers — Array must contain at least 1 element(s)");
+                    errors.add(atLeast(path + ".answers", 1));
                 }
                 JsonNode ci = q.get("caseInsensitive");
                 if (ci != null && !ci.isNull() && !ci.isBoolean()) {
-                    errors.add(path + ".caseInsensitive — Expected boolean");
+                    errors.add(I18n.tr("validation.expectedBoolean", path + ".caseInsensitive"));
                 }
             }
             case Question.TYPE_MATCHING -> {
@@ -166,7 +167,7 @@ public final class QuizValidator {
                 validateOptions(q.get("responses"), path + ".responses", errors);
                 JsonNode answer = q.get("answer");
                 if (answer == null || !answer.isObject()) {
-                    errors.add(path + ".answer — Expected object");
+                    errors.add(I18n.tr("validation.expectedObject", path + ".answer"));
                 }
             }
             default -> { /* unreachable; set membership checked above */ }
@@ -175,17 +176,17 @@ public final class QuizValidator {
 
     private static void validateOptions(JsonNode v, String path, List<String> errors) {
         if (v == null || !v.isArray()) {
-            errors.add(path + " — Expected array");
+            errors.add(I18n.tr("validation.expectedArray", path));
             return;
         }
         if (v.size() < 2) {
-            errors.add(path + " — Array must contain at least 2 element(s)");
+            errors.add(atLeast(path, 2));
             return;
         }
         for (int i = 0; i < v.size(); i++) {
             JsonNode o = v.get(i);
             if (!o.isObject()) {
-                errors.add(path + "." + i + " — Expected object");
+                errors.add(I18n.tr("validation.expectedObject", path + "." + i));
                 continue;
             }
             requireText(o, "id", path + "." + i + ".id", errors);
@@ -200,20 +201,26 @@ public final class QuizValidator {
     private static void requireText(JsonNode n, String field, String path, List<String> errors, boolean minOne) {
         JsonNode v = n.get(field);
         if (v == null || v.isNull()) {
-            errors.add(path + " — Required");
+            errors.add(I18n.tr("validation.required", path));
         } else if (!v.isTextual()) {
-            errors.add(path + " — Expected string, received " + kind(v));
+            errors.add(I18n.tr("validation.expectedStringReceived", path, kind(v)));
         } else if (minOne && v.asText().isEmpty()) {
-            errors.add(path + " — String must contain at least 1 character(s)");
+            errors.add(minLength(path, 1));
         }
     }
 
+    /** "path — Array must contain at least N element(s)". */
+    private static String atLeast(String path, int count) {
+        return I18n.tr(count == 1 ? "validation.atLeastOne" : "validation.atLeastMany", path, count);
+    }
+
+    private static String minLength(String path, int count) {
+        return I18n.tr(count == 1 ? "validation.minLengthOne" : "validation.minLengthMany", path, count);
+    }
+
     private static String kind(JsonNode v) {
-        if (v.isNumber()) return "number";
-        if (v.isBoolean()) return "boolean";
-        if (v.isArray()) return "array";
-        if (v.isObject()) return "object";
-        if (v.isNull()) return "null";
-        return "unknown";
+        String key = v.isNumber() ? "number" : v.isBoolean() ? "boolean" : v.isArray() ? "array"
+                : v.isObject() ? "object" : v.isNull() ? "null" : "unknown";
+        return I18n.tr("validation.kind." + key);
     }
 }

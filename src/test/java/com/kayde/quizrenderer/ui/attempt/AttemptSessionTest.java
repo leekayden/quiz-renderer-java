@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.db.AttemptDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.core.quiz.Question;
@@ -91,10 +93,10 @@ class AttemptSessionTest {
         AttemptSession session = session(Map.of("q1", "b"));
         Question first = session.question(0);
 
-        assertThat(session.status(first)).isEqualTo("Answered");
+        assertThat(session.status(first)).isEqualTo(I18n.tr("question.status.answered"));
         session.markGraded(first);
         assertThat(session.isGraded(first)).isTrue();
-        assertThat(session.status(first)).isEqualTo("Checked · correct");
+        assertThat(session.status(first)).isEqualTo(I18n.tr("question.status.checkedCorrect"));
 
         session.answer(first, "a");
         session.clear(first);

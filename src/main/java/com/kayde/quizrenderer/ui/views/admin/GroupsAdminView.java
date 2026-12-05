@@ -46,16 +46,16 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
 
     private final JTree tree = new JTree(new DefaultMutableTreeNode("Groups"));
     private final JPanel members = Panels.column();
-    private final JLabel membersTitle = Labels.heading("Select a group");
+    private final JLabel membersTitle = Labels.heading(I18n.tr("admin.groups.select"));
     private final JLabel summary = Labels.description(" ");
-    private final JButton edit = new JButton("Edit");
-    private final JButton delete = new JButton("Delete");
+    private final JButton edit = new JButton(I18n.tr("common.edit"));
+    private final JButton delete = new JButton(I18n.tr("common.delete"));
 
     public GroupsAdminView(Navigator navigator, AppContext ctx) {
         super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
         this.navigator = navigator;
 
-        JButton add = Buttons.primary("New group", () -> groupDialog(null));
+        JButton add = Buttons.primary(I18n.tr("admin.groups.new"), () -> groupDialog(null));
         add(Panels.header(I18n.tr("admin.groups.title"),
                 I18n.tr("admin.groups.description"), Panels.actions(add)), "growx");
 
@@ -90,7 +90,7 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
         tree.setRootVisible(false);
         tree.setShowsRootHandles(true);
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
-        tree.getAccessibleContext().setAccessibleName("Group hierarchy");
+        tree.getAccessibleContext().setAccessibleName(I18n.tr("admin.groups.treeName"));
         tree.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
                         "clearSelection");
@@ -108,14 +108,14 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
                 loadMembers(node.row());
             } else {
                 Panels.clear(members);
-                membersTitle.setText("Select a group");
+                membersTitle.setText(I18n.tr("admin.groups.select"));
             }
         });
     }
 
     @Override
     public void refresh() {
-        summary.setText("Loading groups…");
+        summary.setText(I18n.tr("admin.groups.loading"));
         Tasks.run("Groups", lookups::groupTree, nodes -> {
             DefaultMutableTreeNode root = new DefaultMutableTreeNode("Groups");
             Deque<DefaultMutableTreeNode> stack = new ArrayDeque<>();
@@ -133,10 +133,10 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
             for (int i = 0; i < tree.getRowCount(); i++) {
                 tree.expandRow(i);
             }
-            summary.setText(Labels.plural(nodes.size(), "group", "groups"));
+            summary.setText(I18n.plural("admin.groups.count", nodes.size()));
         }, error -> {
-            summary.setText("Could not load groups.");
-            Dialogs.error(navigator.window(), "Groups", error);
+            summary.setText(I18n.tr("admin.groups.loadFailed"));
+            Dialogs.error(navigator.window(), I18n.tr("admin.groups.title"), error);
         });
     }
 
@@ -154,13 +154,13 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
         JTextField description = new JTextField(existing == null ? ""
                 : existing.description() == null ? "" : existing.description(), 26);
         JComboBox<ParentOption> parent = new JComboBox<>();
-        parent.addItem(new ParentOption("(top-level group)", null));
+        parent.addItem(new ParentOption(I18n.tr("admin.groups.parent.topLevel"), null));
 
         List<LookupDao.GroupTreeNode> nodes;
         try {
             nodes = lookups.groupTree();
         } catch (Exception error) {
-            Dialogs.error(navigator.window(), "Groups", error);
+            Dialogs.error(navigator.window(), I18n.tr("admin.groups.title"), error);
             return;
         }
         Set<String> excluded = new HashSet<>();
@@ -190,20 +190,21 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
                 existing == null ? 0 : existing.sortOrder(), 0, 999, 1));
 
         JPanel form = new JPanel(new MigLayout("insets 10, wrap 2", "[][grow]"));
-        addRow(form, "Name", name);
-        addRow(form, "Description", description);
-        addRow(form, "Parent", parent);
-        addRow(form, "Sort order", sortOrder);
+        addRow(form, I18n.tr("admin.groups.field.name"), name);
+        addRow(form, I18n.tr("admin.groups.field.description"), description);
+        addRow(form, I18n.tr("admin.groups.field.parent"), parent);
+        addRow(form, I18n.tr("admin.groups.field.sortOrder"), sortOrder);
 
         JOptionPane pane = new JOptionPane(form, JOptionPane.PLAIN_MESSAGE,
                 JOptionPane.OK_CANCEL_OPTION);
-        pane.createDialog(navigator.window(),
-                existing == null ? "New group" : "Edit group").setVisible(true);
+        pane.createDialog(navigator.window(), existing == null ? I18n.tr("admin.groups.new")
+                : I18n.tr("admin.groups.edit")).setVisible(true);
         if (!(pane.getValue() instanceof Integer choice) || choice != JOptionPane.OK_OPTION) {
             return;
         }
         if (name.getText().isBlank()) {
-            Dialogs.error(navigator.window(), "Save group", "A group name is required.");
+            Dialogs.error(navigator.window(), I18n.tr("admin.groups.save.title"),
+                    I18n.tr("admin.groups.nameRequired"));
             return;
         }
         ParentOption parentValue = (ParentOption) parent.getSelectedItem();
@@ -218,7 +219,8 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
                 admin.updateGroup(existing.id(), cleanName, cleanDescription, parentId, order);
             }
             return true;
-        }, done -> refresh(), error -> Dialogs.error(navigator.window(), "Save group", error));
+        }, done -> refresh(),
+                error -> Dialogs.error(navigator.window(), I18n.tr("admin.groups.save.title"), error));
     }
 
     private void deleteSelected() {
@@ -226,9 +228,10 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
         if (node == null) {
             return;
         }
-        boolean confirmed = Dialogs.confirmDestructive(navigator.window(), "Delete group",
-                "Delete \"" + node.row().name() + "\"?\n"
-                        + "Assignments to this group are removed too.", "Delete");
+        boolean confirmed = Dialogs.confirmDestructive(navigator.window(),
+                I18n.tr("admin.groups.delete.title"),
+                I18n.tr("admin.groups.delete.confirm", node.row().name()),
+                I18n.tr("common.delete"));
         if (!confirmed) {
             return;
         }
@@ -237,15 +240,15 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
             return true;
         }, done -> {
             Panels.clear(members);
-            membersTitle.setText("Select a group");
+            membersTitle.setText(I18n.tr("admin.groups.select"));
             refresh();
-        }, error -> Dialogs.error(navigator.window(), "Delete group", error));
+        }, error -> Dialogs.error(navigator.window(), I18n.tr("admin.groups.delete.title"), error));
     }
 
     private void loadMembers(LookupDao.GroupRow group) {
-        membersTitle.setText(group.name() + " — quizzes in this group");
+        membersTitle.setText(I18n.tr("admin.groups.members.title", group.name()));
         Panels.clear(members);
-        members.add(Labels.muted("Loading…"));
+        members.add(Labels.muted(I18n.tr("common.loading")));
 
         Tasks.run("Group quizzes", () -> new MemberData(admin.groupQuizzes(group.id()),
                         quizzes.page(new QuizDao.Filters(null, null, null,
@@ -258,8 +261,8 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
                 error -> {
                     if (isSelected(group)) {
                         Panels.clear(members);
-                        members.add(Dialogs.inlineError("Could not load group quizzes: "
-                                + Dialogs.describe(error)));
+                        members.add(Dialogs.inlineError(I18n.tr("admin.groups.members.loadFailed",
+                                Dialogs.describe(error))));
                     }
                 });
     }
@@ -282,7 +285,7 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
         }
         picker.setEnabled(picker.getItemCount() > 0);
 
-        JButton add = Buttons.secondary("Add to group", () -> {
+        JButton add = Buttons.secondary(I18n.tr("admin.groups.members.add"), () -> {
             QuizOption option = (QuizOption) picker.getSelectedItem();
             if (option == null) {
                 return;
@@ -291,7 +294,7 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
                 admin.addQuizToGroup(group.id(), option.id(), 0);
                 return true;
             }, done -> loadMembers(group),
-                    error -> Dialogs.error(navigator.window(), "Add quiz to group", error));
+                    error -> Dialogs.error(navigator.window(), I18n.tr("admin.groups.members.add"), error));
         });
         add.setEnabled(picker.getItemCount() > 0);
 
@@ -301,18 +304,19 @@ public final class GroupsAdminView extends JPanel implements Refreshable {
         members.add(addRow, "growx");
 
         if (rows.isEmpty()) {
-            members.add(Labels.muted("No quizzes in this group yet."));
+            members.add(Labels.muted(I18n.tr("admin.groups.members.empty")));
             return;
         }
         for (AdminDaos.GroupQuizRow row : rows) {
             JPanel line = new JPanel(new MigLayout("fillx, insets 6 8", "[grow][]"));
             line.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Palette.border()));
-            line.add(Labels.body(row.title() + (row.archived() ? "  (archived)" : "")));
-            line.add(Buttons.flat("Remove", () -> Tasks.run("Remove from group", () -> {
+            line.add(Labels.body(row.archived()
+                    ? I18n.tr("admin.groups.members.archivedQuiz", row.title()) : row.title()));
+            line.add(Buttons.flat(I18n.tr("admin.groups.members.remove"), () -> Tasks.run("Remove from group", () -> {
                 admin.removeQuizFromGroup(group.id(), row.quizId());
                 return true;
             }, done -> loadMembers(group),
-                    error -> Dialogs.error(navigator.window(), "Remove from group", error))));
+                    error -> Dialogs.error(navigator.window(), I18n.tr("admin.groups.members.remove"), error))));
             members.add(line, "growx");
         }
         members.revalidate();

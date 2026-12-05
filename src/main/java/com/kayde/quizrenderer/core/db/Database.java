@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.core.db;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.config.AppConfig;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -36,7 +38,7 @@ public final class Database {
 
     public static Connection connection() throws SQLException {
         if (pool == null) {
-            throw new SQLException("Database not initialised");
+            throw new SQLException(I18n.tr("database.notInitialised"));
         }
         return pool.getConnection();
     }

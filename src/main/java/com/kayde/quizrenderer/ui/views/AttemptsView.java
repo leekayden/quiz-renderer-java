@@ -29,7 +29,7 @@ import java.util.List;
 public final class AttemptsView extends JPanel implements Refreshable {
 
     private static final DateTimeFormatter DATE_TIME =
-            DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm");
+            DateTimeFormatter.ofPattern(I18n.tr("attempts.date.time"));
 
     private final Navigator navigator;
     private final AppContext ctx;
@@ -44,15 +44,15 @@ public final class AttemptsView extends JPanel implements Refreshable {
         this.ctx = ctx;
 
         table = TableView.of("Attempt history",
-                Columns.text("Quiz", 360, AttemptDao.AttemptListRow::quizTitle),
-                Columns.text("Status", 110, row -> displayStatus(row.status())),
-                Columns.of("Score", 130, Double.class, AttemptDao.AttemptListRow::score,
+                Columns.text(I18n.tr("attempts.col.quiz"), 360, AttemptDao.AttemptListRow::quizTitle),
+                Columns.text(I18n.tr("attempts.col.status"), 110, row -> displayStatus(row.status())),
+                Columns.of(I18n.tr("attempts.col.score"), 130, Double.class, AttemptDao.AttemptListRow::score,
                         TableRenderers.semantic(AttemptsView::scoreLabel,
                                 value -> Palette.text())),
-                Columns.of("Date", 160, Instant.class, AttemptsView::when,
+                Columns.of(I18n.tr("attempts.col.date"), 160, Instant.class, AttemptsView::when,
                         TableRenderers.date(DATE_TIME)));
         table.onActivate(row -> open(navigator, ctx, row));
-        table.setEmptyText("Loading attempts…");
+        table.setEmptyText(I18n.tr("attempts.loading"));
         table.onSelection(this::describeSelection);
 
         openButton = table.openButton(I18n.tr("attempts.open"));
@@ -68,22 +68,22 @@ public final class AttemptsView extends JPanel implements Refreshable {
     @Override
     public void refresh() {
         if (!ctx.isLoggedIn()) {
-            table.setMessage("Sign in to track your attempts.");
-            summary.setText("Not signed in.");
+            table.setMessage(I18n.tr("attempts.signIn"));
+            summary.setText(I18n.tr("attempts.notSignedIn"));
             return;
         }
-        summary.setText("Loading attempts…");
-        table.setLoading("Loading attempts…");
+        summary.setText(I18n.tr("attempts.loading"));
+        table.setLoading(I18n.tr("attempts.loading"));
         Tasks.run("Attempts", () -> attempts.listForUser(ctx.user().id(), 200),
                 rows -> {
                     if (rows.isEmpty()) {
-                        table.setEmptyText("No attempts yet.");
+                        table.setEmptyText(I18n.tr("attempts.empty"));
                     }
                     table.setRows(rows);
-                    summary.setText(Labels.plural(rows.size(), "attempt", "attempts"));
+                    summary.setText(I18n.plural("attempts.count", rows.size()));
                 },
                 error -> {
-                    table.setMessage("Could not load attempts: " + Dialogs.describe(error));
+                    table.setMessage(I18n.tr("attempts.loadError", Dialogs.describe(error)));
                     summary.setText(" ");
                 });
     }
@@ -117,8 +117,12 @@ public final class AttemptsView extends JPanel implements Refreshable {
     }
 
     static String displayStatus(String status) {
-        String text = status.toLowerCase().replace('_', ' ');
-        return Character.toUpperCase(text.charAt(0)) + text.substring(1);
+        return switch (status) {
+            case "IN_PROGRESS" -> I18n.tr("attempts.status.inProgress");
+            case "SUBMITTED" -> I18n.tr("attempts.status.submitted");
+            case "ABANDONED" -> I18n.tr("attempts.status.abandoned");
+            default -> status;
+        };
     }
 
     static String scoreLabel(Object value) {
@@ -126,7 +130,7 @@ public final class AttemptsView extends JPanel implements Refreshable {
             return "—";
         }
         double score = number.doubleValue();
-        return String.format("%.0f%% · %s", score, Grades.forScore(score).grade());
+        return I18n.tr("attempts.score", score, Grades.forScore(score).grade());
     }
 
     private static Instant when(AttemptDao.AttemptListRow row) {

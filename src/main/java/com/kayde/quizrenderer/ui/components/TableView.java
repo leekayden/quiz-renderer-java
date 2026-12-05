@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.components;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.UiMetrics;
 import com.kayde.quizrenderer.ui.components.Columns.Column;
 import com.kayde.quizrenderer.ui.theme.Palette;
@@ -194,7 +195,7 @@ public final class TableView<T> extends JPanel {
 
     private void installCopyAction() {
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem copy = new JMenuItem("Copy row");
+        JMenuItem copy = new JMenuItem(I18n.tr("table.copyRow"));
         copy.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_C,
                 java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
         copy.addActionListener(e -> copySelection());

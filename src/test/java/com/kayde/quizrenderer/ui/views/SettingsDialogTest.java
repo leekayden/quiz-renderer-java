@@ -10,6 +10,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
 import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
 import java.awt.Window;
@@ -23,6 +24,7 @@ class SettingsDialogTest {
 
     private String savedStartup;
     private boolean savedUpdates;
+    private boolean savedTooltips;
     private String savedTheme;
     private String savedLanguage;
     private AppConfig config;
@@ -32,6 +34,8 @@ class SettingsDialogTest {
         if (config != null) {
             config.setStartupView(savedStartup);
             config.setCheckUpdatesOnStart(savedUpdates);
+            config.setTooltipsEnabled(savedTooltips);
+            ToolTipManager.sharedInstance().setEnabled(false);
             config.setTheme(savedTheme);
             config.setLanguage(savedLanguage);
         }
@@ -45,6 +49,8 @@ class SettingsDialogTest {
         config = AppConfig.load();
         savedStartup = config.startupView();
         savedUpdates = config.checkUpdatesOnStart();
+        savedTooltips = config.tooltipsEnabled();
+        ToolTipManager.sharedInstance().setEnabled(savedTooltips);
         savedTheme = config.theme();
         savedLanguage = config.language();
 
@@ -66,12 +72,15 @@ class SettingsDialogTest {
 
                 // Stage edits across all tabs then cancel.
                 dialog.autoUpdateCheck().setSelected(!savedUpdates);
+                dialog.showTooltips().setSelected(true);
                 dialog.themeCombo().setSelectedIndex(1);
                 dialog.languageCombo().setSelectedIndex(2);
                 dialog.cancelButton().doClick();
 
                 assertThat(dialog.isConfirmed()).isFalse();
                 assertThat(config.checkUpdatesOnStart()).isEqualTo(savedUpdates);
+                assertThat(config.tooltipsEnabled()).isEqualTo(savedTooltips);
+                assertThat(ToolTipManager.sharedInstance().isEnabled()).isFalse();
                 assertThat(navigator.appliedTheme.get()).isNull();
                 assertThat(navigator.appliedLanguage.get()).isNull();
             } finally {
@@ -86,11 +95,15 @@ class SettingsDialogTest {
         config = AppConfig.load();
         savedStartup = config.startupView();
         savedUpdates = config.checkUpdatesOnStart();
+        savedTooltips = config.tooltipsEnabled();
+        ToolTipManager.sharedInstance().setEnabled(savedTooltips);
         savedTheme = config.theme();
         savedLanguage = config.language();
 
         config.setStartupView(AppConfig.STARTUP_DEFAULT);
         config.setCheckUpdatesOnStart(true);
+        config.setTooltipsEnabled(false);
+        ToolTipManager.sharedInstance().setEnabled(false);
         I18n.setLanguage(I18n.Language.ENGLISH);
         ThemeManager.applyTheme(ThemeManager.Theme.LIGHT);
 
@@ -109,6 +122,7 @@ class SettingsDialogTest {
                     }
                 }
                 dialog.autoUpdateCheck().setSelected(false);
+                dialog.showTooltips().setSelected(true);
 
                 for (int i = 0; i < dialog.themeCombo().getItemCount(); i++) {
                     if (dialog.themeCombo().getItemAt(i).theme() == ThemeManager.Theme.DARK) {
@@ -128,6 +142,8 @@ class SettingsDialogTest {
                 assertThat(dialog.isConfirmed()).isTrue();
                 assertThat(config.startupView()).isEqualTo(View.QUIZZES.name());
                 assertThat(config.checkUpdatesOnStart()).isFalse();
+                assertThat(config.tooltipsEnabled()).isTrue();
+                assertThat(ToolTipManager.sharedInstance().isEnabled()).isTrue();
                 assertThat(navigator.appliedTheme.get()).isEqualTo(ThemeManager.Theme.DARK);
                 assertThat(navigator.appliedLanguage.get()).isEqualTo(I18n.Language.JAPANESE);
             } finally {

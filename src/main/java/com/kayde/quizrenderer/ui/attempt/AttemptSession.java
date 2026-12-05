@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.db.AttemptDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.core.external.DeliveryService;
@@ -252,9 +253,11 @@ final class AttemptSession {
     String status(Question question) {
         if (isGraded(question)) {
             return Answers.isCorrect(question, responses.get(question.id()))
-                    ? "Checked · correct" : "Checked · incorrect";
+                    ? I18n.tr("question.status.checkedCorrect")
+                    : I18n.tr("question.status.checkedIncorrect");
         }
-        return hasResponse(question) ? "Answered" : "Needs answer";
+        return hasResponse(question)
+                ? I18n.tr("question.status.answered") : I18n.tr("question.status.needsAnswer");
     }
 
     Scoring.Score score() {

@@ -49,8 +49,8 @@ public final class GeneratorView extends JPanel implements Refreshable {
     private final AppContext ctx;
 
     private final JTextArea request = textArea(4);
-    private final JCheckBox coverNotes = new JCheckBox("Include cover notes", false);
-    private final JLabel extraLabel = new JLabel("Cover notes instructions");
+    private final JCheckBox coverNotes = new JCheckBox(I18n.tr("generator.includeCoverNotes"), false);
+    private final JLabel extraLabel = new JLabel(I18n.tr("generator.coverNotesInstructions"));
     private final JTextArea coverExtra = textArea(2);
     private final JTextArea output = outputArea();
     private final JScrollPane promptScroll = inputScroll(output);
@@ -79,16 +79,16 @@ public final class GeneratorView extends JPanel implements Refreshable {
 
     private JPanel requirements() {
         JPanel card = new JPanel(new MigLayout("fillx, insets 14, wrap 2", "[160!][grow]"));
-        card.setBorder(javax.swing.BorderFactory.createTitledBorder("Quiz requirements"));
+        card.setBorder(javax.swing.BorderFactory.createTitledBorder(I18n.tr("generator.requirements")));
 
-        JLabel requestLabel = new JLabel("Describe the quiz");
+        JLabel requestLabel = new JLabel(I18n.tr("generator.describe"));
         requestLabel.setLabelFor(request);
         card.add(requestLabel, "top");
         JScrollPane requestScroll = inputScroll(request);
         requestScroll.setPreferredSize(new Dimension(0, 88));
         requestScroll.setMinimumSize(new Dimension(0, 72));
         card.add(requestScroll, "growx");
-        card.add(Labels.small("Topic, level and anything the questions must cover."),
+        card.add(Labels.small(I18n.tr("generator.describeHint")),
                 "skip 1, growx, wrap");
 
         card.add(coverNotes, "skip 1, wrap");
@@ -104,25 +104,24 @@ public final class GeneratorView extends JPanel implements Refreshable {
 
     private JPanel promptOutput() {
         JPanel panel = new JPanel(new MigLayout("fill, insets 14, wrap 1", "[grow]"));
-        panel.setBorder(javax.swing.BorderFactory.createTitledBorder("Prompt"));
+        panel.setBorder(javax.swing.BorderFactory.createTitledBorder(I18n.tr("generator.prompt")));
 
-        panel.add(Labels.small("Written from the form above, including the JSON schema; "
-                + "it changes as you type."), "growx");
+        panel.add(Labels.small(I18n.tr("generator.promptHint")), "growx");
 
-        output.setToolTipText("The full prompt, including the quiz JSON schema");
+        output.setToolTipText(I18n.tr("generator.promptTooltip"));
         promptScroll.setMinimumSize(new Dimension(0, 140));
         panel.add(promptScroll, "grow, pushy, gaptop 6");
 
         JButton copyButton = Buttons.secondary(I18n.tr("generator.copyPrompt"), this::copy);
-        JButton chatgpt = Buttons.flat("Open in ChatGPT",
+        JButton chatgpt = Buttons.flat(I18n.tr("generator.openInChatGPT"),
                 () -> openPlatform(PromptTemplates.PlatformUrls::chatgpt));
-        JButton gemini = Buttons.flat("Open in Gemini",
+        JButton gemini = Buttons.flat(I18n.tr("generator.openInGemini"),
                 () -> openPlatform(PromptTemplates.PlatformUrls::gemini));
-        JButton claude = Buttons.flat("Open in Claude",
+        JButton claude = Buttons.flat(I18n.tr("generator.openInClaude"),
                 () -> openPlatform(PromptTemplates.PlatformUrls::claude));
         JPanel actions = ctx.isLoggedIn()
                 ? Panels.actions(copyButton, chatgpt, gemini, claude,
-                Buttons.primary("New quiz…",
+                Buttons.primary(I18n.tr("menu.file.newQuiz"),
                         () -> QuizEditorDialog.openNew(navigator.window(), ctx, id -> { })))
                 : Panels.actions(copyButton, chatgpt, gemini, claude);
         panel.add(actions, "growx, gaptop 6");
@@ -240,8 +239,8 @@ public final class GeneratorView extends JPanel implements Refreshable {
         try {
             java.awt.Desktop.getDesktop().browse(new java.net.URI(url));
         } catch (Exception error) {
-            Dialogs.error(navigator.window(), "Open browser",
-                    "Could not open the browser: " + Dialogs.describe(error));
+            Dialogs.error(navigator.window(), I18n.tr("generator.openBrowser"),
+                    I18n.tr("generator.openBrowserError", Dialogs.describe(error)));
         }
     }
 

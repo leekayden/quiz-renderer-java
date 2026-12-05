@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.quiz.Grades;
 import com.kayde.quizrenderer.core.quiz.QuizValidator;
 import org.junit.jupiter.api.Test;
@@ -7,6 +9,17 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class GradesAndValidatorTest {
+
+    @Test
+    void everyBandHasItsOwnDescriptionKey() {
+        var ids = java.util.stream.Stream.concat(Grades.SCALE.stream(), Grades.ADMIN_GRADES.stream())
+                .map(Grades.GradeBand::id)
+                .toList();
+
+        assertThat(ids).doesNotHaveDuplicates().allMatch(id -> id.matches("[a-z_]+"));
+        assertThat(Grades.forScore(85).localizedDescription()).isEqualTo(I18n.tr("grade.desc.distinction"));
+        assertThat(Grades.ADMIN_GRADES.get(0).rangeLabel()).isEqualTo(I18n.tr("grade.range.na"));
+    }
 
     @Test
     void gradeBoundariesMatchWebScale() {

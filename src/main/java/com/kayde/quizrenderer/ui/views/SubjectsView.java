@@ -32,12 +32,12 @@ public final class SubjectsView extends JPanel implements Refreshable {
         super(new MigLayout("fill, insets " + UiMetrics.PAGE_INSET + ", wrap 1", "[grow]"));
         this.navigator = navigator;
 
-        table = TableView.of("Subjects",
-                Columns.text("Subject", 220, LookupDao.SubjectRow::name),
-                Columns.number("Active quizzes", 110, LookupDao.SubjectRow::quizCount),
-                Columns.mutedText("Description", 480, LookupDao.SubjectRow::description));
+        table = TableView.of(I18n.tr("subjects.title"),
+                Columns.text(I18n.tr("subjects.col.subject"), 220, LookupDao.SubjectRow::name),
+                Columns.number(I18n.tr("subjects.col.activeQuizzes"), 110, LookupDao.SubjectRow::quizCount),
+                Columns.mutedText(I18n.tr("subjects.col.description"), 480, LookupDao.SubjectRow::description));
         table.onActivate(subject -> navigator.showQuizzesFiltered(subject.id(), null));
-        table.setEmptyText("No subjects defined yet.");
+        table.setEmptyText(I18n.tr("subjects.empty"));
 
         browseButton = table.openButton(I18n.tr("subjects.browse"));
         browseButton.setEnabled(false);
@@ -51,12 +51,12 @@ public final class SubjectsView extends JPanel implements Refreshable {
 
     @Override
     public void refresh() {
-        summary.setText("Loading subjects…");
+        summary.setText(I18n.tr("subjects.loading"));
         Tasks.run("Subjects", lookups::subjects, subjects -> {
             table.setRows(subjects);
-            summary.setText(Labels.plural(subjects.size(), "subject", "subjects"));
+            summary.setText(I18n.plural("subjects.count", subjects.size()));
         }, error -> {
-            table.setMessage("Could not load subjects: " + Dialogs.describe(error));
+            table.setMessage(I18n.tr("subjects.loadError", Dialogs.describe(error)));
             summary.setText(" ");
         });
     }

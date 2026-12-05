@@ -215,7 +215,7 @@ public final class Sidebar extends JPanel {
                 Typography.base().getSize2D()));
         // Only the first nine destinations have a working shortcut.
         button.setToolTipText(shortcut >= 1 && shortcut <= 9
-                ? view.label() + " (Ctrl+" + shortcut + ")"
+                ? I18n.tr("sidebar.navShortcut", view.label(), shortcut)
                 : view.label());
         group.add(button);
         buttons.put(view, button);

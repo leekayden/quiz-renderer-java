@@ -27,6 +27,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSeparator;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
+import javax.swing.ToolTipManager;
 import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -83,6 +84,7 @@ public final class SettingsDialog extends JDialog {
 
     private final JComboBox<StartupItem> startupCombo = new JComboBox<>();
     private final JCheckBox autoUpdateCheck = new JCheckBox(I18n.tr("settings.startup.updates"));
+    private final JCheckBox showTooltips = new JCheckBox(I18n.tr("settings.tooltips"));
     private final JComboBox<ThemeItem> themeCombo = new JComboBox<>();
     private final JComboBox<LanguageItem> languageCombo = new JComboBox<>();
 
@@ -131,6 +133,7 @@ public final class SettingsDialog extends JDialog {
         reloadStartupOptions();
         selectStartupCode(ctx.config.startupView());
         autoUpdateCheck.setSelected(ctx.config.checkUpdatesOnStart());
+        showTooltips.setSelected(ctx.config.tooltipsEnabled());
 
         themeCombo.setModel(new DefaultComboBoxModel<>(new ThemeItem[]{
                 new ThemeItem(ThemeManager.Theme.LIGHT),
@@ -157,6 +160,8 @@ public final class SettingsDialog extends JDialog {
             ctx.config.setStartupView(startup.code());
         }
         ctx.config.setCheckUpdatesOnStart(autoUpdateCheck.isSelected());
+        ctx.config.setTooltipsEnabled(showTooltips.isSelected());
+        applyTooltipSetting(ctx.config);
 
         LanguageItem selectedLang = (LanguageItem) languageCombo.getSelectedItem();
         ThemeItem selectedTheme = (ThemeItem) themeCombo.getSelectedItem();
@@ -200,6 +205,15 @@ public final class SettingsDialog extends JDialog {
 
     JCheckBox autoUpdateCheck() {
         return autoUpdateCheck;
+    }
+
+    JCheckBox showTooltips() {
+        return showTooltips;
+    }
+
+    /** One switch for every tooltip in the app. */
+    public static void applyTooltipSetting(AppConfig config) {
+        ToolTipManager.sharedInstance().setEnabled(config.tooltipsEnabled());
     }
 
     JComboBox<ThemeItem> themeCombo() {
@@ -274,7 +288,9 @@ public final class SettingsDialog extends JDialog {
         form.add(Labels.small(I18n.tr("settings.startup.pageHint")), "growx");
         autoUpdateCheck.setOpaque(false);
         form.add(autoUpdateCheck, "growx");
-
+        showTooltips.setOpaque(false);
+        form.add(showTooltips, "growx");
+        form.add(Labels.small(I18n.tr("settings.tooltips.hint")), "growx");
         page.add(form, "growx");
         return page;
     }

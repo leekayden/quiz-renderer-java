@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.answer;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.quiz.QOption;
 import com.kayde.quizrenderer.core.quiz.Question;
 import com.kayde.quizrenderer.ui.components.MarkdownPane;
@@ -41,7 +42,7 @@ public final class AnswerEditors {
             case Question.TYPE_ORDERING -> ordering(q, list(existing), onResponse);
             case Question.TYPE_FILL_BLANK -> fillBlank(q, list(existing), onResponse);
             case Question.TYPE_MATCHING -> matching(q, map(existing), onResponse);
-            default -> new JLabel("Unsupported question type: " + q.type());
+            default -> new JLabel(I18n.tr("answer.unsupportedType", q.type()));
         };
     }
 
@@ -144,8 +145,8 @@ public final class AnswerEditors {
 
     private static JComponent trueFalse(Boolean selected, Consumer<Object> onResponse) {
         JPanel panel = new JPanel(new MigLayout("insets 0", "[]16[]"));
-        JRadioButton trueB = new JRadioButton("True");
-        JRadioButton falseB = new JRadioButton("False");
+        JRadioButton trueB = new JRadioButton(I18n.tr("answer.true"));
+        JRadioButton falseB = new JRadioButton(I18n.tr("answer.false"));
         ButtonGroup group = new ButtonGroup();
         group.add(trueB);
         group.add(falseB);
@@ -170,7 +171,7 @@ public final class AnswerEditors {
         JTextArea field = new JTextArea(existing == null ? "" : existing, 4, 30);
         field.setLineWrap(true);
         field.setWrapStyleWord(true);
-        field.setToolTipText("Enter checks your answer; Shift+Enter starts a new line");
+        field.setToolTipText(I18n.tr("answer.shortAnswer.tooltip"));
         field.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             public void insertUpdate(javax.swing.event.DocumentEvent e) {
                 onResponse.accept(field.getText());
@@ -229,8 +230,8 @@ public final class AnswerEditors {
             }
         });
 
-        JButton up = new JButton("Up");
-        JButton down = new JButton("Down");
+        JButton up = new JButton(I18n.tr("answer.up"));
+        JButton down = new JButton(I18n.tr("answer.down"));
         up.setEnabled(false);
         down.setEnabled(false);
         list.addListSelectionListener(event -> {
@@ -356,7 +357,7 @@ public final class AnswerEditors {
             label.setFocusable(false);
             row.add(label, "growx, aligny center");
             JComboBox<String> combo = new JComboBox<>();
-            combo.addItem("Select an option…");
+            combo.addItem(I18n.tr("answer.matching.select"));
             for (QOption resp : orEmpty(q.responses())) {
                 combo.addItem(resp.label());
             }

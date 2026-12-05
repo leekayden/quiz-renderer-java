@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.db.AttemptDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.ui.theme.Palette;
@@ -76,23 +78,27 @@ class QuestionNavigatorTest {
             JLabel right = row(list, 0, false);
             assertThat(right.getText()).isEqualTo("1 ✓");
             assertThat(right.getForeground()).isEqualTo(Palette.success());
-            assertThat(right.getToolTipText()).isEqualTo("Question 1: First · Checked · correct");
+            assertThat(right.getToolTipText()).isEqualTo(I18n.tr("question.tooltip", 1, "First",
+                    I18n.tr("question.status.checkedCorrect")));
 
             JLabel wrong = row(list, 1, false);
             assertThat(wrong.getText()).isEqualTo("2 ✗");
             assertThat(wrong.getForeground()).isEqualTo(Palette.danger());
-            assertThat(wrong.getToolTipText()).isEqualTo("Question 2: Second · Checked · incorrect");
+            assertThat(wrong.getToolTipText()).isEqualTo(I18n.tr("question.tooltip", 2, "Second",
+                    I18n.tr("question.status.checkedIncorrect")));
 
             // No mark at all: every number starts in the same place.
             JLabel blank = row(list, 2, false);
             assertThat(blank.getText()).isEqualTo("3");
             assertThat(blank.getForeground()).isEqualTo(list.getForeground());
-            assertThat(blank.getToolTipText()).isEqualTo("Question 3: Third · Needs answer");
+            assertThat(blank.getToolTipText()).isEqualTo(I18n.tr("question.tooltip", 3, "Third",
+                    I18n.tr("question.status.needsAnswer")));
 
             JLabel answered = row(list, 3, false);
             assertThat(answered.getText()).isEqualTo("4 ●");
             assertThat(answered.getForeground()).isEqualTo(Palette.accent());
-            assertThat(answered.getToolTipText()).isEqualTo("Question 4: Fourth · Answered");
+            assertThat(answered.getToolTipText()).isEqualTo(I18n.tr("question.tooltip", 4, "Fourth",
+                    I18n.tr("question.status.answered")));
         });
     }
 

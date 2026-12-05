@@ -63,7 +63,7 @@ public final class QuizDetailView extends JPanel {
     public void load(String quizId) {
         this.quizId = quizId;
         Panels.clear(body);
-        body.add(Labels.muted("Loading quiz…"));
+        body.add(Labels.muted(I18n.tr("quizDetail.loading")));
 
         boolean guest = !ctx.isLoggedIn();
         Tasks.run("Quiz detail", () -> new Detail(quizzes.findDetail(quizId),
@@ -71,15 +71,15 @@ public final class QuizDetailView extends JPanel {
                 data -> render(data.detail(), data.state()),
                 error -> {
                     Panels.clear(body);
-                    body.add(Dialogs.inlineError("Could not load the quiz: "
-                            + Dialogs.describe(error)));
+                    body.add(Dialogs.inlineError(I18n.tr("quizDetail.loadError",
+                            Dialogs.describe(error))));
                 });
     }
 
     private void render(QuizDao.QuizDetail detail, QuizDao.UserState state) {
         Panels.clear(body);
         if (detail == null) {
-            body.add(Labels.muted("Quiz not found."));
+            body.add(Labels.muted(I18n.tr("quizDetail.notFound")));
             return;
         }
 
@@ -98,7 +98,7 @@ public final class QuizDetailView extends JPanel {
                 "growx, gaptop " + UiMetrics.CONTROL_GAP);
 
         if (json.questions() != null && !json.questions().isEmpty()) {
-            body.add(Labels.heading("Questions (" + json.questions().size() + ")"),
+            body.add(Labels.heading(I18n.tr("quizDetail.questions", json.questions().size())),
                     "gaptop 20, gapbottom 6");
             body.add(questionPreview(json.questions()), "growx");
         }
@@ -140,7 +140,7 @@ public final class QuizDetailView extends JPanel {
         if (canManage) {
             JButton delete = Buttons.secondary(I18n.tr("common.delete"),
                     () -> deleteQuiz(detail.row()));
-            delete.setToolTipText("Delete this quiz and its attempts");
+            delete.setToolTipText(I18n.tr("quizDetail.deleteTooltip"));
             if (ThemeManager.usesCustomWindowDecorations()) {
                 delete.putClientProperty(FlatClientProperties.STYLE,
                         "foreground: " + hex(Palette.danger()));
@@ -197,17 +197,21 @@ public final class QuizDetailView extends JPanel {
         }
         if (quiz.feedbackMode() != null) {
             String mode = quiz.feedbackMode().toLowerCase(Locale.ROOT);
-            row.add(Badges.chip(Character.toUpperCase(mode.charAt(0))
-                    + mode.substring(1) + " feedback"));
+            String key = switch (mode) {
+                case "immediate" -> "quizDetail.feedback.immediate";
+                case "deferred" -> "quizDetail.feedback.deferred";
+                default -> "quizDetail.feedback.none";
+            };
+            row.add(Badges.chip(I18n.tr("quizDetail.feedbackBadge", I18n.tr(key))));
         }
         if (quiz.sourceApp() != null) {
             row.add(Badges.pill(quiz.sourceApp(), Palette.accent()));
         }
         row.add(expired
-                ? Badges.pill("Archived · expired " + Expiry.formatDate(quiz.expiresAt()),
+                ? Badges.pill(I18n.tr("quizDetail.archivedExpired", Expiry.formatDate(quiz.expiresAt())),
                 Palette.mutedText())
-                : Badges.chip(quiz.expiresAt() == null ? "No expiry"
-                : "Expires " + Expiry.formatDate(quiz.expiresAt())));
+                : Badges.chip(quiz.expiresAt() == null ? I18n.tr("quizDetail.noExpiry")
+                : I18n.tr("quizDetail.expires", Expiry.formatDate(quiz.expiresAt()))));
         row.add(Badges.chip(quiz.isPublic()
                 ? I18n.tr("quizzes.access.public")
                 : I18n.tr("quizzes.access.private")));
@@ -225,16 +229,17 @@ public final class QuizDetailView extends JPanel {
     private JPanel stats(QuizJson json, int questionCount) {
         JPanel row = new JPanel(new MigLayout("insets 0", "[]20[]20[]20[]"));
         row.setOpaque(false);
-        row.add(statItem(String.valueOf(questionCount),
-                questionCount == 1 ? "question" : "questions"));
+        row.add(statItem(I18n.plural("questions.count", questionCount),
+                I18n.tr("quizzes.col.questions")));
         int minutes = (int) Math.ceil(questionCount * 1.5);
-        row.add(statItem("~" + minutes + " min", "estimated"));
+        row.add(statItem(I18n.tr("quizDetail.estimated", minutes), I18n.tr("quizDetail.stat.estimated")));
         if (json.timeLimit() != null && json.timeLimit() > 0) {
-            row.add(statItem((json.timeLimit().intValue() / 60) + " min", "time limit"));
+            row.add(statItem(I18n.tr("quizDetail.timeLimit", json.timeLimit().intValue() / 60),
+                    I18n.tr("quizDetail.stat.timeLimit")));
         }
         if (json.coverNotes() != null && !json.coverNotes().isEmpty()) {
-            int notes = json.coverNotes().size();
-            row.add(statItem(String.valueOf(notes), notes == 1 ? "cover note" : "cover notes"));
+            row.add(statItem(I18n.plural("quizDetail.coverNotes", json.coverNotes().size()),
+                    I18n.tr("quizDetail.notesLabel")));
         }
         return row;
     }
@@ -250,7 +255,7 @@ public final class QuizDetailView extends JPanel {
     private JPanel groups(List<QuizDao.GroupRef> groups) {
         JPanel row = new JPanel(new MigLayout("insets 0", "[]6"));
         row.setOpaque(false);
-        row.add(Labels.small("Groups"));
+        row.add(Labels.small(I18n.tr("quizDetail.groups")));
         for (QuizDao.GroupRef group : groups) {
             row.add(Badges.chip(group.parentName() != null
                     ? group.parentName() + " / " + group.name() : group.name()));
@@ -338,7 +343,7 @@ public final class QuizDetailView extends JPanel {
 
     private void toggleUplink(QuizDao.QuizRow quiz, QuizDao.UserState state) {
         boolean uplinked = state != null && state.uplinked();
-        Tasks.run(uplinked ? "Remove uplink" : "Uplink quiz", () -> {
+        Tasks.run(uplinked ? I18n.tr("uplink.removeTitle") : I18n.tr("uplink.uplinkTitle"), () -> {
             UplinkService service = new UplinkService();
             if (uplinked) {
                 service.removeUplink(ctx.user().id(), quiz.id());
@@ -348,14 +353,14 @@ public final class QuizDetailView extends JPanel {
             return true;
         }, done -> load(quiz.id()),
                 error -> Dialogs.error(navigator.window(),
-                        uplinked ? "Remove uplink" : "Uplink quiz", error));
+                        uplinked ? I18n.tr("uplink.removeTitle") : I18n.tr("uplink.uplinkTitle"), error));
     }
 
     private void restoreDialog(String quizId) {
         LocalDate minimum = Expiry.minRestoreDate(Instant.now());
         String suggestion = Expiry.defaultRestoreDate(Instant.now()).toString();
-        String value = Dialogs.ask(navigator.window(), "Restore quiz",
-                "New expiry date (YYYY-MM-DD, tomorrow or later):", suggestion);
+        String value = Dialogs.ask(navigator.window(), I18n.tr("quizzes.restore.title"),
+                I18n.tr("quizzes.restore.prompt"), suggestion);
         if (value == null || value.isBlank()) {
             return;
         }
@@ -363,24 +368,24 @@ public final class QuizDetailView extends JPanel {
         try {
             date = LocalDate.parse(value.trim());
         } catch (Exception error) {
-            Dialogs.error(navigator.window(), "Restore quiz",
-                    "Enter a date in the form YYYY-MM-DD.");
+            Dialogs.error(navigator.window(), I18n.tr("quizzes.restore.title"),
+                    I18n.tr("quizzes.restore.invalidDate"));
             return;
         }
         if (date.isBefore(minimum)) {
-            Dialogs.error(navigator.window(), "Restore quiz",
-                    "The new expiry date must be tomorrow or later.");
+            Dialogs.error(navigator.window(), I18n.tr("quizzes.restore.title"),
+                    I18n.tr("quizzes.restore.tooSoon"));
             return;
         }
         Instant expiresAt = Expiry.restoreEndOfDay(date);
-        Tasks.run("Restore quiz", () -> {
+        Tasks.run(I18n.tr("quizzes.restore.title"), () -> {
             new QuizMutations().restore(quizId, expiresAt);
             return true;
         }, done -> {
-            Dialogs.info(navigator.window(), "Restore quiz",
-                    "Quiz restored until " + date + ".");
+            Dialogs.info(navigator.window(), I18n.tr("quizzes.restore.title"),
+                    I18n.tr("quizzes.restore.done", date));
             load(quizId);
-        }, error -> Dialogs.error(navigator.window(), "Restore quiz", error));
+        }, error -> Dialogs.error(navigator.window(), I18n.tr("quizzes.restore.title"), error));
     }
 
     private void expireQuiz(QuizDao.QuizRow quiz) {

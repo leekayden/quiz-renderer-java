@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.ui.UiMetrics;
 import com.kayde.quizrenderer.ui.components.FillWidthPanel;
 import com.kayde.quizrenderer.ui.components.Labels;
@@ -23,7 +24,7 @@ import java.util.List;
  */
 final class CoverPanel extends FillWidthPanel {
 
-    private final JButton start = new JButton("Start quiz");
+    private final JButton start = new JButton(I18n.tr("quizzes.detail.start"));
 
     CoverPanel(AttemptSession session, Runnable onStart) {
         super(new MigLayout("fillx, insets " + UiMetrics.PAGE_INSET, "[grow]"));
@@ -39,7 +40,7 @@ final class CoverPanel extends FillWidthPanel {
 
         List<String> notes = session.quiz().coverNotes();
         if (notes != null && !notes.isEmpty()) {
-            JPanel box = Panels.group("Before you start");
+            JPanel box = Panels.group(I18n.tr("cover.beforeStart"));
             MarkdownPane pane = new MarkdownPane(true);
             pane.setMarkdown(numberedList(notes));
             box.add(pane, "span, growx");
@@ -56,9 +57,10 @@ final class CoverPanel extends FillWidthPanel {
 
     /** "5 questions · 10 minute limit"; the limit only when there is one. */
     private static String facts(AttemptSession session) {
-        String facts = Labels.plural(session.questionCount(), "question", "questions");
+        String facts = I18n.plural("attempt.questionCount", session.questionCount());
         Integer seconds = session.timeLimitSeconds();
-        return seconds == null ? facts : facts + " · " + (seconds / 60) + " minute limit";
+        return seconds == null
+                ? facts : facts + " · " + I18n.plural("cover.minuteLimit", seconds / 60);
     }
 
     /** The notes as one numbered Markdown list, one item to a line. */

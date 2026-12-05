@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.ui;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.auth.AuthService;
 import com.kayde.quizrenderer.core.config.AppConfig;
 import com.kayde.quizrenderer.core.config.EnvImporter;
@@ -58,17 +60,17 @@ public final class LoginFrame extends JFrame {
     private final JPanel signInCard;
     private final JPanel registerCard;
     private final JLabel statusLabel = Labels.small(" ");
-    private final JButton google = Buttons.secondary("Sign in with Google", this::signInWithGoogle);
-    private final JButton guest = Buttons.secondary("Continue as guest", this::continueAsGuest);
+    private final JButton google = Buttons.secondary(I18n.tr("login.google"), this::signInWithGoogle);
+    private final JButton guest = Buttons.secondary(I18n.tr("login.guest"), this::continueAsGuest);
 
     private final JTextField signInEmail = new JTextField(20);
     private final JPasswordField signInPassword = new JPasswordField(20);
-    private final JButton signInButton = Buttons.primary("Sign in", () -> submit(false));
+    private final JButton signInButton = Buttons.primary(I18n.tr("login.signIn"), () -> submit(false));
 
     private final JTextField registerName = new JTextField(20);
     private final JTextField registerEmail = new JTextField(20);
     private final JPasswordField registerPassword = new JPasswordField(20);
-    private final JButton registerButton = Buttons.primary("Create account", () -> submit(true));
+    private final JButton registerButton = Buttons.primary(I18n.tr("login.createAccount"), () -> submit(true));
 
     public LoginFrame(AppConfig config, LoginListener listener) {
         this.config = config;
@@ -76,7 +78,7 @@ public final class LoginFrame extends JFrame {
         this.signInCard = buildSignInCard();
         this.registerCard = buildRegisterCard();
 
-        setTitle("Quiz Renderer — Sign in");
+        setTitle(I18n.tr("login.title"));
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setResizable(false);
         setContentPane(buildContent());
@@ -99,8 +101,8 @@ public final class LoginFrame extends JFrame {
         JPanel form = new JPanel(new MigLayout(
                 "fillx, insets 28 28 22 28, wrap 1", "[" + FORM_WIDTH + "!]"));
 
-        form.add(Labels.title("Quiz Renderer"), "alignx center");
-        JLabel tagline = Labels.description("Sign in to save attempts, or continue as a guest.");
+        form.add(Labels.title(I18n.tr("app.title")), "alignx center");
+        JLabel tagline = Labels.description(I18n.tr("login.tagline"));
         tagline.setHorizontalAlignment(SwingConstants.CENTER);
         form.add(tagline, "growx, gapbottom 18");
 
@@ -119,24 +121,24 @@ public final class LoginFrame extends JFrame {
 
     private JPanel buildSignInCard() {
         JPanel card = Panels.card();
-        card.add(Labels.heading("Sign in"), "growx");
-        card.add(field("Email", signInEmail), "growx, gaptop 10");
-        card.add(field("Password", signInPassword), "growx, gaptop 8");
+        card.add(Labels.heading(I18n.tr("login.signIn")), "growx");
+        card.add(field(I18n.tr("login.email"), signInEmail), "growx, gaptop 10");
+        card.add(field(I18n.tr("login.password"), signInPassword), "growx, gaptop 8");
         card.add(signInButton, "growx, gaptop 14");
-        card.add(Buttons.compactLink("Create an account instead", () -> showMode(true)),
+        card.add(Buttons.compactLink(I18n.tr("login.createInstead"), () -> showMode(true)),
                 "alignx center, gaptop 6");
         return card;
     }
 
     private JPanel buildRegisterCard() {
         JPanel card = Panels.card();
-        card.add(Labels.heading("Create account"), "growx");
-        card.add(field("Name", registerName), "growx, gaptop 10");
-        card.add(field("Email", registerEmail), "growx, gaptop 8");
-        card.add(field("Password", registerPassword), "growx, gaptop 8");
-        card.add(Labels.small("At least 8 characters."), "growx");
+        card.add(Labels.heading(I18n.tr("login.createAccount")), "growx");
+        card.add(field(I18n.tr("login.name"), registerName), "growx, gaptop 10");
+        card.add(field(I18n.tr("login.email"), registerEmail), "growx, gaptop 8");
+        card.add(field(I18n.tr("login.password"), registerPassword), "growx, gaptop 8");
+        card.add(Labels.small(I18n.tr("login.passwordHint")), "growx");
         card.add(registerButton, "growx, gaptop 14");
-        card.add(Buttons.compactLink("I already have an account", () -> showMode(false)),
+        card.add(Buttons.compactLink(I18n.tr("login.haveAccount"), () -> showMode(false)),
                 "alignx center, gaptop 6");
         return card;
     }
@@ -157,9 +159,9 @@ public final class LoginFrame extends JFrame {
         container.setOpaque(false);
 
         JTextField url = new JTextField();
-        url.setToolTipText("Paste the handoff URL from the app you came from");
-        url.getAccessibleContext().setAccessibleName("Handoff link");
-        JButton use = Buttons.secondary("Sign in", () -> useHandoff(url.getText()));
+        url.setToolTipText(I18n.tr("login.handoff.tooltip"));
+        url.getAccessibleContext().setAccessibleName(I18n.tr("login.handoff.accessible"));
+        JButton use = Buttons.secondary(I18n.tr("login.signIn"), () -> useHandoff(url.getText()));
 
         JPanel row = new JPanel(new MigLayout("insets 0", "[grow]8[]"));
         row.setOpaque(false);
@@ -167,7 +169,7 @@ public final class LoginFrame extends JFrame {
         row.add(use);
         row.setVisible(false);
 
-        JToggleButton disclosure = new JToggleButton("I have a handoff link");
+        JToggleButton disclosure = new JToggleButton(I18n.tr("login.handoff.toggle"));
         disclosure.putClientProperty("JButton.buttonType", "borderless");
         disclosure.setFont(Typography.small());
         disclosure.setForeground(Palette.mutedText());
@@ -191,7 +193,7 @@ public final class LoginFrame extends JFrame {
         formSlot.revalidate();
         formSlot.repaint();
         getRootPane().setDefaultButton(register ? registerButton : signInButton);
-        setStatus(register ? "Passwords must be at least 8 characters." : " ", false);
+        setStatus(register ? I18n.tr("login.passwordLength") : " ", false);
         (register ? registerName : signInEmail).requestFocusInWindow();
         pack();
     }
@@ -201,11 +203,11 @@ public final class LoginFrame extends JFrame {
         String password = new String((register ? registerPassword : signInPassword).getPassword());
         String name = registerName.getText().trim();
         if (email.isEmpty() || password.isEmpty() || (register && name.isEmpty())) {
-            setStatus("Fill in every field to continue.", true);
+            setStatus(I18n.tr("login.fillAll"), true);
             return;
         }
 
-        setBusy(true, "Working…");
+        setBusy(true, I18n.tr("login.working"));
         Tasks.run(register ? "Registration" : "Sign-in",
                 () -> register ? auth.register(name, email, password) : auth.login(email, password),
                 result -> {
@@ -223,7 +225,7 @@ public final class LoginFrame extends JFrame {
     }
 
     private void signInWithGoogle() {
-        setBusy(true, "Waiting for browser sign-in…");
+        setBusy(true, I18n.tr("login.waitingBrowser"));
         Tasks.run("Google sign-in", () -> com.kayde.quizrenderer.core.auth.DesktopOAuth.run(config, auth),
                 result -> {
                     setBusy(false, " ");
@@ -242,10 +244,10 @@ public final class LoginFrame extends JFrame {
     private void useHandoff(String url) {
         String token = handoffToken(url == null ? "" : url.trim());
         if (token == null) {
-            setStatus("That is not a handoff link: the URL must contain /handoff/.", true);
+            setStatus(I18n.tr("login.handoffInvalid"), true);
             return;
         }
-        setBusy(true, "Claiming handoff link…");
+        setBusy(true, I18n.tr("login.claiming"));
         Tasks.run("Handoff sign-in", () -> auth.loginWithHandoffToken(token),
                 result -> {
                     setBusy(false, " ");
@@ -316,9 +318,8 @@ public final class LoginFrame extends JFrame {
         if (config.isConfigured() || !Files.exists(envPath)) {
             return config.isConfigured();
         }
-        boolean importNow = Dialogs.confirm(parent, "First run",
-                "No database credentials found.\nImport them from the sibling web app's .env?\n"
-                        + envPath, "Import");
+        boolean importNow = Dialogs.confirm(parent, I18n.tr("login.firstRun.title"),
+                I18n.tr("login.firstRun.message", envPath), I18n.tr("login.firstRun.import"));
         if (!importNow) {
             return false;
         }
@@ -328,8 +329,8 @@ public final class LoginFrame extends JFrame {
             EnvImporter.apply(config, imported);
             config.persist();
         } catch (Exception e) {
-            Dialogs.error(parent, "First run",
-                    "Could not read the database settings: " + Dialogs.describe(e));
+            Dialogs.error(parent, I18n.tr("login.firstRun.title"),
+                    I18n.tr("login.firstRun.readFailed", Dialogs.describe(e)));
             return false;
         }
 

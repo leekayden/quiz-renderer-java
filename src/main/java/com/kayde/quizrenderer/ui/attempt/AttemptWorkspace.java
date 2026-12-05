@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.quiz.Question;
 import com.kayde.quizrenderer.ui.UiMetrics;
 import com.kayde.quizrenderer.ui.components.Buttons;
@@ -110,17 +111,17 @@ final class AttemptWorkspace extends JPanel {
         this.onAnswersChanged = onAnswersChanged;
         this.immediateFeedback = session.immediateFeedback();
 
-        previousAction = Actions.of("Previous", "Go back to the previous question", () -> move(-1));
-        nextAction = Actions.of("Next", "Go on to the next question", () -> move(1));
-        submitAction = Actions.of("Submit quiz", KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK,
-                "Submit the attempt", onSubmit::run);
-        checkAction = Actions.of("Check answer", "Check the answer to this question",
+        previousAction = Actions.of(I18n.tr("attempt.previous"), I18n.tr("attempt.previous.tip"), () -> move(-1));
+        nextAction = Actions.of(I18n.tr("attempt.next"), I18n.tr("attempt.next.tip"), () -> move(1));
+        submitAction = Actions.of(I18n.tr("attempt.submit"), KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK,
+                I18n.tr("attempt.submit.tip"), onSubmit::run);
+        checkAction = Actions.of(I18n.tr("question.check"), I18n.tr("question.check.tip"),
                 () -> checkTarget());
-        clearAction = Actions.of("Clear answer", "Clear the answer to this question",
+        clearAction = Actions.of(I18n.tr("question.clear"), I18n.tr("question.clear.tip"),
                 () -> clearTarget());
-        checkAllAction = Actions.of("Check all answers", "Check every answered question",
+        checkAllAction = Actions.of(I18n.tr("question.checkAll"), I18n.tr("question.checkAll.tip"),
                 this::checkAll);
-        allAction = Actions.toggle("All questions", false, this::setAllMode);
+        allAction = Actions.toggle(I18n.tr("question.all"), false, this::setAllMode);
 
         setBorder(BorderFactory.createEmptyBorder(0, 14, 12, 14));
         add(buildCenter(), BorderLayout.CENTER);
@@ -144,13 +145,13 @@ final class AttemptWorkspace extends JPanel {
 
     /** The window menu, built from the same actions as the footer buttons. */
     JMenuBar menuBar() {
-        JMenu quiz = new JMenu("Quiz");
+        JMenu quiz = new JMenu(I18n.tr("attempt.menu"));
         quiz.setMnemonic(KeyEvent.VK_Q);
         quiz.add(new JMenuItem(submitAction));
         quiz.addSeparator();
-        quiz.add(new JMenuItem(Actions.of("Close", this::requestClose)));
+        quiz.add(new JMenuItem(Actions.of(I18n.tr("common.close"), this::requestClose)));
 
-        JMenu question = new JMenu("Question");
+        JMenu question = new JMenu(I18n.tr("question.menu"));
         question.setMnemonic(KeyEvent.VK_N);
         question.add(new JMenuItem(previousAction));
         question.add(new JMenuItem(nextAction));
@@ -164,9 +165,9 @@ final class AttemptWorkspace extends JPanel {
         question.addSeparator();
         question.add(Actions.checkBox(allAction));
 
-        JMenu help = new JMenu("Help");
+        JMenu help = new JMenu(I18n.tr("attempt.menu.help"));
         help.setMnemonic(KeyEvent.VK_H);
-        help.add(new JMenuItem(Actions.of("Keyboard shortcuts…", this::showShortcuts)));
+        help.add(new JMenuItem(Actions.of(I18n.tr("shortcuts.open"), this::showShortcuts)));
 
         JMenuBar bar = new JMenuBar();
         bar.add(quiz);
@@ -214,8 +215,8 @@ final class AttemptWorkspace extends JPanel {
         pane.setMarkdown(CoverPanel.numberedList(notes));
 
         JTabbedPane tabs = new JTabbedPane();
-        tabs.addTab("Questions", questionNavigator);
-        tabs.addTab("Notes", Panels.pageScroll(pane));
+        tabs.addTab(I18n.tr("question.listName"), questionNavigator);
+        tabs.addTab(I18n.tr("cover.notes"), Panels.pageScroll(pane));
         return tabs;
     }
 
@@ -226,9 +227,9 @@ final class AttemptWorkspace extends JPanel {
         timerLabel.setVisible(false);
 
         previous = new JButton(previousAction);
-        previous.setText("‹ Previous");
+        previous.setText(I18n.tr("attempt.previous.button"));
         next = new JButton(nextAction);
-        next.setText("Next ›");
+        next.setText(I18n.tr("attempt.next.button"));
         submit = new JButton(submitAction);
 
         JPanel bar = new JPanel(new BorderLayout(12, 0));
@@ -468,8 +469,8 @@ final class AttemptWorkspace extends JPanel {
     // ── state of the controls ───────────────────────────────────────────────
 
     private void refresh() {
-        answeredLabel.setText(session.answeredCount() + " of "
-                + session.questionCount() + " answered");
+        answeredLabel.setText(I18n.tr("attempt.progress",
+                session.answeredCount(), session.questionCount()));
         questionNavigator.refreshStates();
         refreshControls();
     }
@@ -518,14 +519,14 @@ final class AttemptWorkspace extends JPanel {
 
     private void showShortcuts() {
         Object[][] keys = {
-                {"1–9", "Pick an option. In a multiple-answer question the key toggles it."},
-                {"Enter", "Check the answer, or go on when there is nothing left to check."},
-                {"←  →", "Go to the previous or the next question."},
-                {"Esc", "Clear the answer."},
-                {"Shift+Enter", "Start a new line in a text box."},
-                {"Ctrl+Enter", "Submit the quiz."}
+                {"1–9", I18n.tr("shortcuts.row.digit")},
+                {"Enter", I18n.tr("shortcuts.row.enter")},
+                {"←  →", I18n.tr("shortcuts.row.arrows")},
+                {"Esc", I18n.tr("shortcuts.row.escape")},
+                {"Shift+Enter", I18n.tr("shortcuts.row.shiftEnter")},
+                {"Ctrl+Enter", I18n.tr("shortcuts.row.ctrlEnter")}
         };
-        JTable table = new JTable(keys, new Object[]{"Key", "What it does"}) {
+        JTable table = new JTable(keys, new Object[]{I18n.tr("shortcuts.col.key"), I18n.tr("shortcuts.col.effect")}) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -536,6 +537,6 @@ final class AttemptWorkspace extends JPanel {
         table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         table.getColumnModel().getColumn(0).setPreferredWidth(96);
         JOptionPane.showMessageDialog(SwingUtilities.getWindowAncestor(this),
-                new JScrollPane(table), "Keyboard shortcuts", JOptionPane.INFORMATION_MESSAGE);
+                new JScrollPane(table), I18n.tr("shortcuts.title"), JOptionPane.INFORMATION_MESSAGE);
     }
 }

@@ -123,10 +123,10 @@ public final class MainFrame extends JFrame implements Navigator {
         this.signOutAction = ctx.isLoggedIn()
                 ? Actions.of(I18n.tr("menu.file.signOut"), this::signOut) : null;
         this.exitAction = Actions.onCtrl(I18n.tr("menu.file.exit"), KeyEvent.VK_Q,
-                "Close Quiz Renderer",
+                I18n.tr("main.exit.tooltip"),
                 () -> dispatchEvent(new WindowEvent(this, WindowEvent.WINDOW_CLOSING)));
         this.refreshAction = Actions.of(I18n.tr("menu.view.refresh"), KeyEvent.VK_F5, 0,
-                "Reload the current screen", this::refresh);
+                I18n.tr("main.refresh.tooltip"), this::refresh);
 
         this.sidebar = new Sidebar(ctx, navigation, updates.action(), signOutAction);
 
@@ -217,7 +217,7 @@ public final class MainFrame extends JFrame implements Navigator {
 
     private Action newQuizAction() {
         Action action = Actions.onCtrl(I18n.tr("menu.file.newQuiz"), KeyEvent.VK_N,
-                "Create a quiz", () -> QuizEditorDialog.openNew(this, ctx, this::openQuizDetail));
+                I18n.tr("main.newQuiz.tooltip"), () -> QuizEditorDialog.openNew(this, ctx, this::openQuizDetail));
         action.setEnabled(ctx.isLoggedIn());
         return action;
     }
@@ -425,12 +425,12 @@ public final class MainFrame extends JFrame implements Navigator {
     }
 
     private void showAbout() {
-        String text = "Quiz Renderer " + App.VERSION
+        String text = I18n.tr("app.title") + " " + App.VERSION
                 + "\n\nJava " + System.getProperty("java.version")
-                + "\nTheme: " + ThemeManager.name()
-                + "\nLanguage: " + I18n.language().displayName()
-                + "\nDatabase: " + ctx.config.get("db.host", "not configured")
-                + "/" + ctx.config.get("db.name", "");
+                + "\n" + I18n.tr("about.theme", ThemeManager.name())
+                + "\n" + I18n.tr("about.language", I18n.language().displayName())
+                + "\n" + I18n.tr("about.database", ctx.config.get("db.host", I18n.tr("about.notConfigured")),
+                        ctx.config.get("db.name", ""));
         Dialogs.info(this, I18n.tr("menu.help.about"), text);
     }
 
@@ -440,7 +440,7 @@ public final class MainFrame extends JFrame implements Navigator {
         Tasks.run("Connection check", Database::healthy, healthy -> {
             if (Boolean.TRUE.equals(healthy)) {
                 statusBar.setConnection(StatusBar.Connection.ONLINE,
-                        I18n.tr("status.connectedTo", ctx.config.get("db.host", "database")));
+                        I18n.tr("status.connectedTo", ctx.config.get("db.host", I18n.tr("status.defaultDatabase"))));
             } else {
                 statusBar.setConnection(StatusBar.Connection.OFFLINE,
                         I18n.tr("status.offlineCheck"));

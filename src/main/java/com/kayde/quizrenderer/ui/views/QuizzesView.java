@@ -99,7 +99,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
                                 ? null : row.feedbackMode().toLowerCase(Locale.ROOT)),
                         Columns.of(I18n.tr("quizzes.col.expiry"), 140, String.class, row -> row.expiresAt() == null
                                 ? null : row.expiresAt(), TableRenderers.date(
-                                java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))),
+                                java.time.format.DateTimeFormatter.ofPattern(I18n.tr("quizzes.date")))),
                         Columns.text(I18n.tr("quizzes.col.access"), 110, row -> row.accessCode() != null
                                 ? I18n.tr("quizzes.access.code")
                                 : row.isPublic() ? I18n.tr("quizzes.access.public")
@@ -108,7 +108,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
         table.onActivate(row -> navigator.openQuizDetail(row.id()));
         table.setEmptyText(I18n.tr("quizzes.empty.loading"));
         table.table().getAccessibleContext().setAccessibleDescription(
-                "Select a quiz and press Enter, or use Open quiz. Press Escape to clear selection.");
+                I18n.tr("quizzes.tableHint"));
 
         openButton = table.openButton(I18n.tr("quizzes.action.open"));
         editButton = Buttons.secondary(I18n.tr("quizzes.action.edit"), this::editSelected);
@@ -123,7 +123,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
         deleteButton.setEnabled(false);
         newQuizButton.setEnabled(ctx.isLoggedIn());
         newQuizButton.setToolTipText(ctx.isLoggedIn()
-                ? "Create a quiz (Ctrl+N)" : "Sign in to create a quiz");
+                ? I18n.tr("quizzes.newTooltip") : I18n.tr("quizzes.newSignInTooltip"));
 
         table.onMultiSelection(this::updateActionStates);
 
@@ -150,7 +150,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
             statusCombo.addItem(new StatusOption(option, null));
         }
         statusCombo.setSelectedIndex(0);
-        Buttons.describe(statusCombo, "Status filter", "Show active, archived or external quizzes");
+        Buttons.describe(statusCombo, I18n.tr("quizzes.filter.statusName"), I18n.tr("quizzes.filter.statusDescription"));
         statusCombo.addActionListener(e -> {
             StatusOption selected = (StatusOption) statusCombo.getSelectedItem();
             if (selected == null || updatingStatusOptions || selected.status() == status) {
@@ -164,7 +164,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
         searchField.putClientProperty("JTextField.placeholder",
                 I18n.tr("quizzes.filter.searchPlaceholder"));
         searchField.setToolTipText(I18n.tr("quizzes.filter.searchTooltip"));
-        Buttons.describe(searchField, "Search quiz titles", "Filter the list by title");
+        Buttons.describe(searchField, I18n.tr("quizzes.filter.searchName"), I18n.tr("quizzes.filter.searchDescription"));
         searchField.addActionListener(e -> {
             page = 1;
             reload();
@@ -185,7 +185,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
         });
 
         subjectCombo.addItem(new SubjectOption("", I18n.tr("quizzes.filter.allSubjects")));
-        Buttons.describe(subjectCombo, "Subject filter", "Narrow the list to one subject");
+        Buttons.describe(subjectCombo, I18n.tr("quizzes.filter.subjectName"), I18n.tr("quizzes.filter.subjectDescription"));
         subjectCombo.addActionListener(e -> {
             page = 1;
             reload();
@@ -231,14 +231,14 @@ public final class QuizzesView extends JPanel implements Refreshable {
             subjectCombo.addItem(new SubjectOption("", I18n.tr("quizzes.filter.allSubjects")));
             for (LookupDao.SubjectRow subject : subjects) {
                 subjectCombo.addItem(new SubjectOption(subject.id(),
-                        subject.name() + " (" + subject.quizCount() + ")"));
+                        I18n.tr("quizzes.filter.subjectOption", subject.name(), subject.quizCount())));
             }
             if (pendingSubjectId != null) {
                 selectPendingSubject();
             } else {
                 selectSubject(previous);
             }
-        }, error -> subtitle.setText("Could not load subjects: " + Dialogs.describe(error)));
+        }, error -> subtitle.setText(I18n.tr("subjects.loadError", Dialogs.describe(error))));
     }
 
     private void selectPendingSubject() {
@@ -288,7 +288,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
                                 search.isEmpty() ? null : search, !ctx.isLoggedIn())),
                 result -> render(result.page(), result.counts()),
                 error -> {
-                    table.setMessage("Could not load quizzes: " + Dialogs.describe(error));
+                    table.setMessage(I18n.tr("quizzes.loadError", Dialogs.describe(error)));
                     subtitle.setText(" ");
                     pager.setVisible(false);
                 });
@@ -298,7 +298,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
         updateStatusOptions(counts);
         total = result.total();
         subtitle.setText(I18n.tr("quizzes.summary",
-                Labels.plural(total, "quiz", "quizzes"),
+                I18n.plural("quizzes.count", total),
                 counts.active(), counts.archived()));
         table.setRows(result.rows());
         if (result.rows().isEmpty()) {
@@ -366,7 +366,7 @@ public final class QuizzesView extends JPanel implements Refreshable {
             updateActionStates(table.selectedRows());
             if (detail == null) {
                 Dialogs.error(navigator.window(), I18n.tr("quizzes.action.edit"),
-                        "Quiz not found.");
+                        I18n.tr("quizzes.notFound"));
                 return;
             }
             QuizEditorDialog.openEdit(navigator.window(), ctx, detail, id -> refresh());

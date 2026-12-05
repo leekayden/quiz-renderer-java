@@ -1,6 +1,7 @@
 package com.kayde.quizrenderer.ui.components;
 
 import com.formdev.flatlaf.FlatClientProperties;
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.util.Translit;
 import com.kayde.quizrenderer.ui.theme.Palette;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
@@ -40,7 +41,7 @@ public final class VirtualKeyboardPanel extends JPanel {
                     "background: darken($Panel.background, 2%); "
                             + "border: 1,1,1,1, $Component.borderColor, 1, 8");
             draft.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT,
-                    "Type phonetically to transliterate…");
+                    I18n.tr("virtualKeyboard.placeholder"));
         } else {
             setBorder(BorderFactory.createLineBorder(Palette.border()));
         }
@@ -54,7 +55,7 @@ public final class VirtualKeyboardPanel extends JPanel {
         });
         top.add(langBox);
         top.add(draft, "growx");
-        JButton insert = new JButton("Insert");
+        JButton insert = new JButton(I18n.tr("virtualKeyboard.insert"));
         insert.addActionListener(e -> insertNow());
         top.add(insert);
         add(top, "growx");

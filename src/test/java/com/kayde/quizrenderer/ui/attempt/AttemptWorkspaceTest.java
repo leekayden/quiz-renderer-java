@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import org.junit.jupiter.api.Test;
 
 import com.kayde.quizrenderer.core.db.AttemptDao;
@@ -46,10 +48,12 @@ class AttemptWorkspaceTest {
         assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         JMenuBar bar = new AttemptWorkspace(session(), () -> { }, () -> { }).menuBar();
 
-        assertThat(menuNames(bar)).containsExactly("Quiz", "Question", "Help");
-        assertThat(itemNames(bar)).containsExactly("Submit quiz", "Close",
-                "Previous", "Next", "Check answer", "Clear answer", "Check all answers", "All questions",
-                "Keyboard shortcuts…");
+        assertThat(menuNames(bar)).containsExactly(I18n.tr("attempt.menu"), I18n.tr("question.menu"),
+                I18n.tr("attempt.menu.help"));
+        assertThat(itemNames(bar)).containsExactly(I18n.tr("attempt.submit"), I18n.tr("common.close"),
+                I18n.tr("attempt.previous"), I18n.tr("attempt.next"), I18n.tr("question.check"),
+                I18n.tr("question.clear"), I18n.tr("question.checkAll"), I18n.tr("question.all"),
+                I18n.tr("shortcuts.open"));
 
         // An accelerator without a modifier also fires while an answer box has
         // the keyboard, and would take the digits the learner is typing.
@@ -70,17 +74,19 @@ class AttemptWorkspaceTest {
         // While the attempt is being submitted, nothing can change it. Leaving
         // the window and reading the keys stay possible.
         workspace.setBusy(true);
-        assertThat(enabledItems(bar)).containsExactly("Close", "Keyboard shortcuts…");
-        assertThat(disabledItems(bar)).containsExactlyInAnyOrder("Submit quiz", "Previous", "Next",
-                "Check answer", "Clear answer", "Check all answers", "All questions");
-        assertThat(button(workspace, "Submit quiz").isEnabled()).isFalse();
-        assertThat(button(workspace, "Next ›").isEnabled()).isFalse();
+        assertThat(enabledItems(bar)).containsExactly(I18n.tr("common.close"), I18n.tr("shortcuts.open"));
+        assertThat(disabledItems(bar)).containsExactlyInAnyOrder(I18n.tr("attempt.submit"), I18n.tr("attempt.previous"),
+                I18n.tr("attempt.next"), I18n.tr("question.check"), I18n.tr("question.clear"),
+                I18n.tr("question.checkAll"), I18n.tr("question.all"));
+        assertThat(button(workspace, I18n.tr("attempt.submit")).isEnabled()).isFalse();
+        assertThat(button(workspace, I18n.tr("attempt.next.button")).isEnabled()).isFalse();
 
         // The first question is already checked, so it has nothing to check or clear.
         workspace.setBusy(false);
-        assertThat(disabledItems(bar)).containsExactlyInAnyOrder("Previous", "Check answer", "Clear answer");
-        assertThat(button(workspace, "Submit quiz").isEnabled()).isTrue();
-        assertThat(button(workspace, "Next ›").isEnabled()).isTrue();
+        assertThat(disabledItems(bar)).containsExactlyInAnyOrder(I18n.tr("attempt.previous"), I18n.tr("question.check"),
+                I18n.tr("question.clear"));
+        assertThat(button(workspace, I18n.tr("attempt.submit")).isEnabled()).isTrue();
+        assertThat(button(workspace, I18n.tr("attempt.next.button")).isEnabled()).isTrue();
     }
 
     @Test
@@ -90,9 +96,9 @@ class AttemptWorkspaceTest {
         root.getContentPane().add(workspace);
         // The default button is the window's to name, so it is chosen once inside one.
         workspace.setBusy(false);
-        JButton previous = button(workspace, "‹ Previous");
-        JButton next = button(workspace, "Next ›");
-        JButton submit = button(workspace, "Submit quiz");
+        JButton previous = button(workspace, I18n.tr("attempt.previous.button"));
+        JButton next = button(workspace, I18n.tr("attempt.next.button"));
+        JButton submit = button(workspace, I18n.tr("attempt.submit"));
 
         // First of seven, some still unanswered: Next is the way on. Previous
         // stays in its place, greyed out, so the row does not shift about.
@@ -114,7 +120,7 @@ class AttemptWorkspaceTest {
     @Test
     void allQuestionsIsATickItemThatShowsEveryQuestionAtOnce() {
         AttemptWorkspace workspace = new AttemptWorkspace(session(), () -> { }, () -> { });
-        JCheckBoxMenuItem tick = (JCheckBoxMenuItem) itemNamed(workspace.menuBar(), "All questions");
+        JCheckBoxMenuItem tick = (JCheckBoxMenuItem) itemNamed(workspace.menuBar(), I18n.tr("question.all"));
         assertThat(tick.isSelected()).isFalse();
         assertThat(count(workspace, QuestionPanel.class)).isEqualTo(1);
 
@@ -123,8 +129,8 @@ class AttemptWorkspaceTest {
         assertThat(workspace.isAllMode()).isTrue();
         assertThat(tick.isSelected()).isTrue();
         assertThat(count(workspace, QuestionPanel.class)).isEqualTo(7);
-        assertThat(button(workspace, "‹ Previous").isVisible()).isFalse();
-        assertThat(button(workspace, "Submit quiz").isVisible()).isTrue();
+        assertThat(button(workspace, I18n.tr("attempt.previous.button")).isVisible()).isFalse();
+        assertThat(button(workspace, I18n.tr("attempt.submit")).isVisible()).isTrue();
 
         tick.doClick();
 
@@ -188,8 +194,8 @@ class AttemptWorkspaceTest {
         // width. A page of its own would keep the width of its longest line and
         // run off the side of a narrow tab.
         JTabbedPane tabs = first(workspace, JTabbedPane.class);
-        assertThat(tabs.getTitleAt(0)).isEqualTo("Questions");
-        assertThat(tabs.getTitleAt(1)).isEqualTo("Notes");
+        assertThat(tabs.getTitleAt(0)).isEqualTo(I18n.tr("question.listName"));
+        assertThat(tabs.getTitleAt(1)).isEqualTo(I18n.tr("cover.notes"));
         JScrollPane scroll = (JScrollPane) tabs.getComponentAt(1);
         MarkdownPane notes = (MarkdownPane) scroll.getViewport().getView();
         assertThat(notes.getParent()).isSameAs(scroll.getViewport());

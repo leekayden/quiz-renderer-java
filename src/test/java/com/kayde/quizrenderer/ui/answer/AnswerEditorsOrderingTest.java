@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.ui.answer;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.quiz.QOption;
 import com.kayde.quizrenderer.core.quiz.Question;
 import org.junit.jupiter.api.Test;
@@ -37,8 +39,8 @@ class AnswerEditorsOrderingTest {
         JComponent editor = AnswerEditors.create(QUESTION, null, reported::set);
 
         assertThat(rows(editor)).containsExactly("First", "Second", "Third");
-        assertThat(button(editor, "Up").isEnabled()).isFalse();
-        assertThat(button(editor, "Down").isEnabled()).isFalse();
+        assertThat(button(editor, I18n.tr("answer.up")).isEnabled()).isFalse();
+        assertThat(button(editor, I18n.tr("answer.down")).isEnabled()).isFalse();
         assertThat(reported.get()).isNull();
     }
 
@@ -52,21 +54,21 @@ class AnswerEditorsOrderingTest {
         // The last item can go up, not down.
         SwingUtilities.invokeAndWait(() -> {
             list.setSelectedIndex(2);
-            assertThat(button(editor, "Up").isEnabled()).isTrue();
-            assertThat(button(editor, "Down").isEnabled()).isFalse();
-            button(editor, "Up").doClick();
+            assertThat(button(editor, I18n.tr("answer.up")).isEnabled()).isTrue();
+            assertThat(button(editor, I18n.tr("answer.down")).isEnabled()).isFalse();
+            button(editor, I18n.tr("answer.up")).doClick();
         });
         assertThat(reported).containsExactly(List.of("a", "c", "b"));
         assertThat(rows(editor)).containsExactly("First", "Third", "Second");
         assertThat(list.getSelectedIndex()).isEqualTo(1);
 
         // The choice follows the item, so the same button moves it again.
-        SwingUtilities.invokeAndWait(() -> button(editor, "Up").doClick());
+        SwingUtilities.invokeAndWait(() -> button(editor, I18n.tr("answer.up")).doClick());
         assertThat(reported).containsExactly(List.of("a", "c", "b"), List.of("c", "a", "b"));
         assertThat(rows(editor)).containsExactly("Third", "First", "Second");
         assertThat(list.getSelectedIndex()).isZero();
 
-        SwingUtilities.invokeAndWait(() -> button(editor, "Up").doClick());
+        SwingUtilities.invokeAndWait(() -> button(editor, I18n.tr("answer.up")).doClick());
         assertThat(reported).hasSize(2);
     }
 
@@ -83,7 +85,7 @@ class AnswerEditorsOrderingTest {
     void theButtonsKeepTheirOwnHeightHoweverTallTheListGrows() {
         assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         JComponent editor = AnswerEditors.create(QUESTION, null, ignored -> { });
-        JButton up = button(editor, "Up");
+        JButton up = button(editor, I18n.tr("answer.up"));
 
         // The column of buttons sits at the top of the list's side. Stretched
         // across the whole height, each button grew to half the list.

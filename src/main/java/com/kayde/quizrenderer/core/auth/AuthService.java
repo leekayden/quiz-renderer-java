@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.core.auth;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.db.Database;
 
 import java.nio.charset.StandardCharsets;
@@ -79,7 +81,7 @@ public final class AuthService {
 
     public LoginResult login(String email, String password) {
         if (email == null || email.isBlank() || password == null || password.isEmpty()) {
-            return new LoginResult(null, "Email and password are required");
+            return new LoginResult(null, I18n.tr("auth.emailPasswordRequired"));
         }
         String sql = """
                 SELECT u.id, u.name, u.email, u.role, a.password
@@ -92,15 +94,15 @@ public final class AuthService {
             st.setString(1, email.trim().toLowerCase());
             try (ResultSet rs = st.executeQuery()) {
                 if (!rs.next()) {
-                    return new LoginResult(null, "Invalid email or password");
+                    return new LoginResult(null, I18n.tr("auth.invalidCredentials"));
                 }
                 String hash = rs.getString("password");
                 if (hash == null || hash.isBlank()) {
                     return new LoginResult(null,
-                            "This account has no password (Google sign-in). Set one via the web app first.");
+                            I18n.tr("auth.noPassword"));
                 }
                 if (!PasswordHasher.verify(hash, password)) {
-                    return new LoginResult(null, "Invalid email or password");
+                    return new LoginResult(null, I18n.tr("auth.invalidCredentials"));
                 }
                 SessionUser user = new SessionUser(
                         rs.getString("id"), rs.getString("name"),
@@ -111,17 +113,17 @@ public final class AuthService {
                 return new LoginResult(user, null);
             }
         } catch (Exception e) {
-            return new LoginResult(null, "Connection failed: " + e.getMessage());
+            return new LoginResult(null, I18n.tr("auth.connectionFailed", e.getMessage()));
         }
     }
 
     public LoginResult register(String name, String email, String password) {
-        if (name == null || name.isBlank()) return new LoginResult(null, "Name is required");
+        if (name == null || name.isBlank()) return new LoginResult(null, I18n.tr("auth.nameRequired"));
         if (email == null || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
-            return new LoginResult(null, "Enter a valid email address");
+            return new LoginResult(null, I18n.tr("auth.invalidEmail"));
         }
         if (password == null || password.length() < 8) {
-            return new LoginResult(null, "Password must be at least 8 characters");
+            return new LoginResult(null, I18n.tr("auth.passwordLength"));
         }
         String emailNorm = email.trim().toLowerCase();
         String userId = Cuid2.next();
@@ -136,7 +138,7 @@ public final class AuthService {
                     try (ResultSet rs = exists.executeQuery()) {
                         if (rs.next()) {
                             c.rollback();
-                            return new LoginResult(null, "An account with this email already exists");
+                            return new LoginResult(null, I18n.tr("auth.accountExists"));
                         }
                     }
                 }
@@ -170,7 +172,7 @@ public final class AuthService {
                 throw e;
             }
         } catch (Exception e) {
-            return new LoginResult(null, "Registration failed: " + e.getMessage());
+            return new LoginResult(null, I18n.tr("auth.registrationFailed", e.getMessage()));
         }
 
         SessionUser user = new SessionUser(userId, name.trim(), emailNorm, "USER");
@@ -271,7 +273,7 @@ public final class AuthService {
                      "SELECT id, name, email, role FROM User WHERE id = ?")) {
             st.setString(1, userId);
             try (ResultSet rs = st.executeQuery()) {
-                if (!rs.next()) return new LoginResult(null, "User not found");
+                if (!rs.next()) return new LoginResult(null, I18n.tr("auth.userNotFound"));
                 SessionUser user = new SessionUser(
                         rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4));
                 createSessionRow(c, userId);
@@ -280,7 +282,7 @@ public final class AuthService {
                 return new LoginResult(user, null);
             }
         } catch (Exception e) {
-            return new LoginResult(null, "Session creation failed: " + e.getMessage());
+            return new LoginResult(null, I18n.tr("auth.sessionFailed", e.getMessage()));
         }
     }
 
@@ -291,7 +293,7 @@ public final class AuthService {
      */
     public LoginResult loginWithHandoffToken(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) {
-            return new LoginResult(null, "Token is required");
+            return new LoginResult(null, I18n.tr("auth.tokenRequired"));
         }
         String tokenHash = sha256Hex(rawToken.trim());
         try (Connection c = Database.connection()) {
@@ -302,12 +304,12 @@ public final class AuthService {
                     WHERE h.tokenHash = ?""")) {
                 find.setString(1, tokenHash);
                 try (ResultSet rs = find.executeQuery()) {
-                    if (!rs.next()) return new LoginResult(null, "Handoff link not found or already used");
+                    if (!rs.next()) return new LoginResult(null, I18n.tr("auth.handoffNotFound"));
                     if (rs.getTimestamp("expiresAt").toInstant().isBefore(Instant.now())) {
-                        return new LoginResult(null, "Handoff link has expired");
+                        return new LoginResult(null, I18n.tr("auth.handoffExpired"));
                     }
                     if (rs.getTimestamp("usedAt") != null) {
-                        return new LoginResult(null, "Handoff link was already used");
+                        return new LoginResult(null, I18n.tr("auth.handoffUsed"));
                     }
                     identityUserId = rs.getString("identityUserId");
                 }
@@ -318,12 +320,12 @@ public final class AuthService {
                 claim.setTimestamp(1, Timestamp.from(Instant.now()));
                 claim.setString(2, tokenHash);
                 if (claim.executeUpdate() != 1) {
-                    return new LoginResult(null, "Handoff link was already used");
+                    return new LoginResult(null, I18n.tr("auth.handoffUsed"));
                 }
             }
             return loginAs(identityUserId, METHOD_HANDOFF);
         } catch (Exception e) {
-            return new LoginResult(null, "Handoff login failed: " + e.getMessage());
+            return new LoginResult(null, I18n.tr("auth.handoffFailed", e.getMessage()));
         }
     }
 

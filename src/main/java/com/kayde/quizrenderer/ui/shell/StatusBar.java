@@ -149,7 +149,7 @@ public final class StatusBar extends JPanel {
         ConnectionDot() {
             setOpaque(false);
             setPreferredSize(new Dimension(10, 10));
-            setToolTipText("Database connection state");
+            setToolTipText(I18n.tr("status.connectionTooltip"));
         }
 
         void setConnection(Connection value) {

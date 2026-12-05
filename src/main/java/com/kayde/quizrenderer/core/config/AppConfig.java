@@ -147,6 +147,16 @@ public final class AppConfig {
         persist();
     }
 
+    /** Off unless the user turns it on; a missing key means off. */
+    public boolean tooltipsEnabled() {
+        return Boolean.parseBoolean(get("ui.tooltips", "false"));
+    }
+
+    public void setTooltipsEnabled(boolean enabled) {
+        props.setProperty("ui.tooltips", Boolean.toString(enabled));
+        persist();
+    }
+
     public void setTheme(String theme) {
         props.setProperty("theme", theme);
         persist();

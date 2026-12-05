@@ -9,6 +9,7 @@ import com.kayde.quizrenderer.ui.LoginFrame;
 import com.kayde.quizrenderer.ui.MainFrame;
 import com.kayde.quizrenderer.ui.components.Dialogs;
 import com.kayde.quizrenderer.ui.theme.ThemeManager;
+import com.kayde.quizrenderer.ui.views.SettingsDialog;
 
 import javax.swing.SwingUtilities;
 
@@ -40,6 +41,7 @@ public final class App {
     public static void startUi(AppConfig config) {
         I18n.init(config);
         ThemeManager.install(config);
+        SettingsDialog.applyTooltipSetting(config);
         SwingUtilities.invokeLater(() -> {
             AppContext ctx = AppContext.init(config);
 

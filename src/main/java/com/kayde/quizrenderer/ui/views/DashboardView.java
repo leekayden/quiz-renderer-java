@@ -36,8 +36,8 @@ import java.util.List;
 /** Landing screen: assignments, recent attempts, the grading scale and uplinked quizzes. */
 public final class DashboardView extends JPanel implements Refreshable {
 
-    private static final DateTimeFormatter SHORT_DATE = DateTimeFormatter.ofPattern("d MMM");
-    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("d MMM, HH:mm");
+    private static final DateTimeFormatter SHORT_DATE = DateTimeFormatter.ofPattern(I18n.tr("dashboard.date.short"));
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern(I18n.tr("dashboard.date.time"));
 
     private final Navigator navigator;
     private final AppContext ctx;
@@ -64,11 +64,11 @@ public final class DashboardView extends JPanel implements Refreshable {
     public void refresh() {
         if (!ctx.isLoggedIn()) {
             Panels.clear(body);
-            body.add(Labels.muted("Sign in to see your dashboard."));
+            body.add(Labels.muted(I18n.tr("dashboard.signIn")));
             return;
         }
         body.removeAll();
-        body.add(Labels.muted("Loading your dashboard…"));
+        body.add(Labels.muted(I18n.tr("dashboard.loading")));
         body.revalidate();
 
         Tasks.run("Dashboard", () -> new Data(
@@ -78,8 +78,8 @@ public final class DashboardView extends JPanel implements Refreshable {
                 this::render,
                 error -> {
                     Panels.clear(body);
-                    body.add(Dialogs.inlineError("Could not load the dashboard: "
-                            + Dialogs.describe(error)));
+                    body.add(Dialogs.inlineError(I18n.tr("dashboard.loadError",
+                            Dialogs.describe(error))));
                 });
     }
 
@@ -103,18 +103,18 @@ public final class DashboardView extends JPanel implements Refreshable {
                 Buttons.compactLink(I18n.tr("dashboard.browseAll"),
                         () -> navigator.show(View.QUIZZES))), "growx");
 
-        TableView<AssignmentDao.AssignmentRow> table = TableView.of("Assignments",
-                Columns.text("Assignment", 340, row -> row.quizTitle() != null
-                        ? row.quizTitle() : row.groupName() != null ? row.groupName() : "Unknown"),
-                Columns.text("Type", 80, row -> row.quizId() != null ? "Quiz" : "Group"),
-                Columns.of("Due", 150, Instant.class, AssignmentDao.AssignmentRow::dueAt,
+        TableView<AssignmentDao.AssignmentRow> table = TableView.of(I18n.tr("dashboard.assignments"),
+                Columns.text(I18n.tr("dashboard.col.assignment"), 340, row -> row.quizTitle() != null
+                        ? row.quizTitle() : row.groupName() != null ? row.groupName() : I18n.tr("dashboard.assignmentUnknown")),
+                Columns.text(I18n.tr("dashboard.col.type"), 80, row -> row.quizId() != null ? I18n.tr("dashboard.col.quiz") : I18n.tr("dashboard.assignmentType.group")),
+                Columns.of(I18n.tr("dashboard.col.due"), 150, Instant.class, AssignmentDao.AssignmentRow::dueAt,
                         TableRenderers.colored(value -> dueLabel((Instant) value),
                                 value -> dueColor((Instant) value))),
-                Columns.text("Status", 140, this::statusLabel));
+                Columns.text(I18n.tr("dashboard.col.status"), 140, this::statusLabel));
         table.onActivate(row -> openAssignment(row));
-        table.setEmptyText("No assignments yet — browse the quiz library to get started.");
+        table.setEmptyText(I18n.tr("dashboard.empty.assignments"));
         table.table().getAccessibleContext().setAccessibleDescription(
-                "Select an assignment and press Enter to open it.");
+                I18n.tr("dashboard.assignmentsHint"));
 
         JPanel footer = Panels.actions(table.openButton(I18n.tr("dashboard.openAssignment")));
         section.add(table, "growx, h 190!");
@@ -135,19 +135,23 @@ public final class DashboardView extends JPanel implements Refreshable {
                 && assignment.quizExpiresAt() != null
                 && Expiry.isExpired(Instant.parse(assignment.quizExpiresAt()));
         if (archived) {
-            return assignment.isOptional() ? "Archived · optional" : "Archived";
+            return assignment.isOptional() ? I18n.tr("dashboard.assignment.archivedOptional")
+                    : I18n.tr("dashboard.assignment.archived");
         }
-        return assignment.isOptional() ? "Optional" : "Required";
+        return assignment.isOptional() ? I18n.tr("dashboard.assignment.optional") : I18n.tr("dashboard.assignment.required");
     }
 
     private String dueLabel(Instant dueAt) {
         if (dueAt == null) {
-            return "None";
+            return I18n.tr("dashboard.due.none");
         }
         Instant now = Instant.now();
-        String prefix = dueAt.isBefore(now) ? "Overdue · "
-                : dueAt.isBefore(now.plusSeconds(48 * 3600)) ? "Due soon · " : "Due ";
-        return prefix + SHORT_DATE.format(dueAt.atZone(ZoneId.systemDefault()));
+        String date = SHORT_DATE.format(dueAt.atZone(ZoneId.systemDefault()));
+        if (dueAt.isBefore(now)) {
+            return I18n.tr("dashboard.due.overdue", date);
+        }
+        return dueAt.isBefore(now.plusSeconds(48 * 3600))
+                ? I18n.tr("dashboard.due.soon", date) : I18n.tr("dashboard.due", date);
     }
 
     private java.awt.Color dueColor(Instant dueAt) {
@@ -170,19 +174,19 @@ public final class DashboardView extends JPanel implements Refreshable {
                 Buttons.compactLink(I18n.tr("dashboard.viewAll"),
                         () -> navigator.show(View.ATTEMPTS))), "growx");
 
-        TableView<AttemptDao.AttemptListRow> table = TableView.of("Recent attempts",
-                Columns.text("Quiz", 340, AttemptDao.AttemptListRow::quizTitle),
-                Columns.text("Status", 110, row -> AttemptsView.displayStatus(row.status())),
-                Columns.of("Score", 130, Double.class, AttemptDao.AttemptListRow::score,
+        TableView<AttemptDao.AttemptListRow> table = TableView.of(I18n.tr("dashboard.recentAttempts"),
+                Columns.text(I18n.tr("dashboard.col.quiz"), 340, AttemptDao.AttemptListRow::quizTitle),
+                Columns.text(I18n.tr("dashboard.col.status"), 110, row -> AttemptsView.displayStatus(row.status())),
+                Columns.of(I18n.tr("dashboard.col.score"), 130, Double.class, AttemptDao.AttemptListRow::score,
                         TableRenderers.semantic(AttemptsView::scoreLabel,
                                 value -> Palette.text())),
-                Columns.of("Date", 150, Instant.class,
+                Columns.of(I18n.tr("dashboard.col.date"), 150, Instant.class,
                         row -> row.submittedAt() != null ? row.submittedAt() : row.startedAt(),
                         TableRenderers.date(DATE_TIME)));
         table.onActivate(row -> AttemptsView.open(navigator, ctx, row));
-        table.setEmptyText("No attempts yet — take a quiz to see it here.");
+        table.setEmptyText(I18n.tr("dashboard.empty.attempts"));
         table.table().getAccessibleContext().setAccessibleDescription(
-                "Select an attempt and press Enter to review or resume it.");
+                I18n.tr("dashboard.attemptsHint"));
 
         section.add(table, "growx, h 210!");
         section.add(Panels.actions(table.openButton(I18n.tr("dashboard.openAttempt"))), "growx");
@@ -203,9 +207,8 @@ public final class DashboardView extends JPanel implements Refreshable {
             row.add(new ColorDot(band.color()), "aligny center");
             row.add(Labels.bold(band.grade()));
             row.add(Labels.small(band.rangeLabel()));
-            row.add(Labels.small(band.description()));
-            row.add(Labels.small(band.gradePoint() == null ? "—"
-                    : String.format("%.1f", band.gradePoint())), "alignx right");
+            row.add(Labels.small(band.localizedDescription()));
+            row.add(Labels.small(band.localizedGradePoint()), "alignx right");
             card.add(row, "growx");
         }
         section.add(card, "growx");

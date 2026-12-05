@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.db.AttemptDao;
 import com.kayde.quizrenderer.core.db.QuizDao;
 import com.kayde.quizrenderer.ui.components.Panels;
@@ -125,7 +126,7 @@ public final class AttemptSamples {
     /** The window the harness captures: {@code cover}, {@code notes}, {@code workspace}, {@code all}, {@code all-end} or {@code results}. */
     public static JFrame window(String screen) {
         AttemptSession session = sampleSession(sampleQuiz());
-        JFrame frame = new JFrame(session.detail().row().title() + " · Attempt");
+        JFrame frame = new JFrame(I18n.tr("attempt.windowTitle", session.detail().row().title()));
         frame.setSize(1040, 800);
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
 
@@ -160,7 +161,7 @@ public final class AttemptSamples {
                 ResultsPanel results = new ResultsPanel(session.quiz(), session.answerResponses(),
                         43.0, 3, false, false,
                         new ResultsPanel.Delivery("DELIVERED", "learnjapanese"),
-                        "https://learnjapanese.example.com", "Retake quiz",
+                        "https://learnjapanese.example.com", I18n.tr("quizzes.detail.retake"),
                         () -> { }, () -> { }, () -> { });
                 frame.setContentPane(Panels.page());
                 frame.getContentPane().add(Panels.pageScroll(results), "grow, pushy");

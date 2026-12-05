@@ -1,5 +1,6 @@
 package com.kayde.quizrenderer.ui.attempt;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
 import com.kayde.quizrenderer.core.quiz.Answers;
 import com.kayde.quizrenderer.core.quiz.Question;
 import com.kayde.quizrenderer.ui.components.MarkdownPane;
@@ -55,7 +56,7 @@ final class QuestionNavigator extends JPanel {
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setFocusable(false);
         list.setCellRenderer(new Marks());
-        list.getAccessibleContext().setAccessibleName("Questions");
+        list.getAccessibleContext().setAccessibleName(I18n.tr("question.listName"));
         list.addListSelectionListener(event -> {
             if (adjusting || event.getValueIsAdjusting()) {
                 return;
@@ -131,9 +132,8 @@ final class QuestionNavigator extends JPanel {
                 label.setForeground(colour(state, list.getForeground()));
             }
             Question question = session.question(index);
-            label.setToolTipText("Question " + (index + 1) + ": "
-                    + MarkdownPane.plainText(question.text())
-                    + " · " + session.status(question));
+            label.setToolTipText(I18n.tr("question.tooltip", index + 1,
+                    MarkdownPane.plainText(question.text()), session.status(question)));
             return label;
         }
     }

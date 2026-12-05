@@ -1,5 +1,7 @@
 package com.kayde.quizrenderer.core.auth;
 
+import com.kayde.quizrenderer.core.i18n.I18n;
+
 import com.kayde.quizrenderer.core.config.AppConfig;
 import com.kayde.quizrenderer.core.db.Database;
 import com.sun.net.httpserver.HttpServer;
@@ -58,7 +60,7 @@ public final class DesktopOAuth {
         try {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         } catch (Exception e) {
-            return new Result(null, "Could not listen on 127.0.0.1:" + port + " — " + e.getMessage());
+            return new Result(null, I18n.tr("auth.oauthPort", port, e.getMessage()));
         }
 
         CountDownLatch done = new CountDownLatch(1);
@@ -84,7 +86,7 @@ public final class DesktopOAuth {
         try {
             if (!java.awt.Desktop.isDesktopSupported()
                     || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
-                return new Result(null, "Cannot open a browser on this system.");
+                return new Result(null, I18n.tr("auth.oauthNoBrowser"));
             }
             URI startUrl = URI.create(config.webBaseUrl() + "/desktop/oauth-start?port="
                     + port + "&state=" + state);
@@ -95,14 +97,14 @@ public final class DesktopOAuth {
                 return new Result(null, "Sign-in timed out — no browser callback arrived.");
             }
             if (codeOut[0] == null) {
-                return new Result(null, "The browser callback was missing its code.");
+                return new Result(null, I18n.tr("auth.oauthNoCode"));
             }
             if (!state.equals(stateOut[0])) {
-                return new Result(null, "State mismatch — possible CSRF, aborting.");
+                return new Result(null, I18n.tr("auth.oauthStateMismatch"));
             }
             String userId = claimCode(codeOut[0]);
             if (userId == null) {
-                return new Result(null, "The one-time sign-in code was invalid, expired or already used.");
+                return new Result(null, I18n.tr("auth.oauthCodeInvalid"));
             }
             var login = auth.loginAs(userId, AuthService.METHOD_GOOGLE);
             return login.success() ? new Result(userId, null) : new Result(null, login.error());
