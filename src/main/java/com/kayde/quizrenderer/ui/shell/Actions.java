@@ -7,7 +7,6 @@ import javax.swing.JCheckBoxMenuItem;
 import javax.swing.KeyStroke;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
-import java.awt.event.KeyEvent;
 import java.util.function.Consumer;
 
 /**
@@ -85,10 +84,5 @@ public final class Actions {
 
     public static void setSelected(Action action, boolean selected) {
         action.putValue(Action.SELECTED_KEY, selected);
-    }
-
-    /** Key code for Ctrl+1 … Ctrl+9, used for navigation shortcuts. */
-    public static int digit(int oneToNine) {
-        return KeyEvent.VK_0 + Math.max(1, Math.min(9, oneToNine));
     }
 }

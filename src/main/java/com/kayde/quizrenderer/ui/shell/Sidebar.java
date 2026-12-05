@@ -83,7 +83,6 @@ public final class Sidebar extends JPanel {
         navigation.setBorder(BorderFactory.createEmptyBorder(0, 14, 14, 10));
 
         View.Section lastSection = null;
-        int shortcut = 0;
         for (View view : View.values()) {
             Action action = navigationActions.get(view);
             if (action == null || view.pinnedBottom()) {
@@ -93,8 +92,7 @@ public final class Sidebar extends JPanel {
                 navigation.add(sectionLabel(view.section().label()));
                 lastSection = view.section();
             }
-            shortcut++;
-            navigation.add(navButton(view, action, shortcut));
+            navigation.add(navButton(view, action));
             navigation.add(Box.createVerticalStrut(2));
         }
 
@@ -213,16 +211,16 @@ public final class Sidebar extends JPanel {
         return button;
     }
 
-    private JToggleButton navButton(View view, Action action, int shortcut) {
+    private JToggleButton navButton(View view, Action action) {
         PillButton button = new PillButton(view, action);
         button.setAlignmentX(Component.LEFT_ALIGNMENT);
         button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
         button.setPreferredSize(new Dimension(180, 34));
         button.setFont(Typography.derive(Typography.base(), Font.PLAIN,
                 Typography.base().getSize2D()));
-        // Only the first nine destinations have a working shortcut.
-        button.setToolTipText(shortcut >= 1 && shortcut <= 9
-                ? I18n.tr("sidebar.navShortcut", view.label(), shortcut)
+        // The one destination that has a shortcut is Quizzes.
+        button.setToolTipText(view == View.QUIZZES
+                ? I18n.tr("sidebar.navShortcut", view.label(), 0)
                 : view.label());
         group.add(button);
         buttons.put(view, button);

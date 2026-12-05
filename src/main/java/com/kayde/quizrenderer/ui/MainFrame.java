@@ -164,18 +164,15 @@ public final class MainFrame extends JFrame implements Navigator {
     }
 
     private void buildNavigationActions() {
-        int shortcut = 0;
         for (View view : View.values()) {
             if (!available(view)) {
                 continue;
             }
-            shortcut++;
             Action action = Actions.of(view.label(), I18n.tr("nav.goto", view.label()),
                     () -> show(view));
-            if (shortcut <= 9) {
+            if (view == View.QUIZZES) {
                 action.putValue(Action.ACCELERATOR_KEY,
-                        KeyStroke.getKeyStroke(Actions.digit(shortcut),
-                                Actions.MENU_MODIFIER));
+                        KeyStroke.getKeyStroke(KeyEvent.VK_0, Actions.MENU_MODIFIER));
             }
             navigation.put(view, action);
         }

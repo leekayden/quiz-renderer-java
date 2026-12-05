@@ -6,7 +6,7 @@ import com.kayde.quizrenderer.core.i18n.I18n;
  * Every destination in the main window, in sidebar order.
  *
  * <p>The enum is the single source of truth for navigation: the sidebar, the
- * View menu, the Ctrl+number shortcuts and the card layout all derive from it.
+ * View menu and the card layout all derive from it.
  * Adding a screen means adding a constant and a factory, nothing else.
  */
 public enum View {

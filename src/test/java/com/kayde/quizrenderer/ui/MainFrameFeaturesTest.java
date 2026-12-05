@@ -19,15 +19,20 @@ import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JToggleButton;
 import javax.swing.JToolBar;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -110,6 +115,52 @@ class MainFrameFeaturesTest {
                 }
             });
             assertThat(frame.currentView()).isEqualTo(viewBeforeSettings);
+        } finally {
+            SwingUtilities.invokeAndWait(frame::dispose);
+        }
+    }
+
+    @Test
+    void onlyQuizzesHasAShortcutAndItIsCtrl0() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+
+        AtomicReference<MainFrame> frameRef = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                ThemeManager.applyTheme(ThemeManager.Theme.LIGHT);
+                AppContext ctx = AppContext.init(AppConfig.load());
+                ctx.setUser(new SessionUser("u1", "Test User", "test@example.com", "USER"));
+                frameRef.set(new MainFrame(ctx));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        MainFrame frame = frameRef.get();
+        try {
+            JMenu viewMenu = frame.getJMenuBar().getMenu(1);
+            assertThat(viewMenu.getText()).isEqualTo("View");
+            Set<String> destinations = Arrays.stream(View.values())
+                    .map(View::label)
+                    .collect(Collectors.toSet());
+            for (Component item : viewMenu.getMenuComponents()) {
+                if (!(item instanceof JMenuItem menuItem) || !destinations.contains(menuItem.getText())) {
+                    continue;
+                }
+                KeyStroke accelerator = menuItem.getAccelerator();
+                if (View.QUIZZES.label().equals(menuItem.getText())) {
+                    assertThat(accelerator).isEqualTo(KeyStroke.getKeyStroke(KeyEvent.VK_0, InputEvent.CTRL_DOWN_MASK));
+                } else {
+                    assertThat(accelerator)
+                            .as("shortcut on %s", menuItem.getText())
+                            .isNull();
+                }
+            }
+
+            Sidebar sidebar = findFirst(frame.getContentPane(), Sidebar.class);
+            assertThat(sidebar.buttonFor(View.QUIZZES).getToolTipText())
+                    .isEqualTo("Quizzes (Ctrl+0)");
+            assertThat(sidebar.buttonFor(View.DASHBOARD).getToolTipText()).isEqualTo("Dashboard");
         } finally {
             SwingUtilities.invokeAndWait(frame::dispose);
         }
