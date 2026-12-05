@@ -40,6 +40,7 @@ public final class GitHubUpdater {
     private static final Logger LOG = LoggerFactory.getLogger(GitHubUpdater.class);
     private static final String REPOSITORY = "leekayden/quiz-renderer-java";
     private static final String EXECUTABLE = "Quiz Renderer.exe";
+    private static final String APP_NAME = "Quiz Renderer";
     private static final Pattern VERSION = Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)$");
     private static final long MAX_DOWNLOAD_BYTES = 2L * 1024 * 1024 * 1024;
     private static final long MAX_EXTRACTED_BYTES = 2L * 1024 * 1024 * 1024;
@@ -330,6 +331,11 @@ public final class GitHubUpdater {
         }
     }
 
+    /** The apply script for a test: the same text {@link #downloadAndStage} writes. */
+    static String createApplyScriptForTest(Path installRoot, Path stagedDirectory, Path archive) {
+        return createApplyScript(installRoot, stagedDirectory, archive);
+    }
+
     private static String createApplyScript(Path installRoot, Path stagedDirectory, Path archive) {
         String root = psLiteral(installRoot.toString());
         String staged = psLiteral(stagedDirectory.toString());
@@ -373,6 +379,45 @@ public final class GitHubUpdater {
                     $output | ForEach-Object { Write-Log ([string]$_) }
                     if ($copyCode -ge 8) { throw ('robocopy failed with exit code ' + $copyCode) }
                     Write-Log 'robocopy ok'
+                    try {
+                        # The apps list reads its version from the entry the
+                        # installer wrote. Update that entry and drop the
+                        # program package the previous version left behind.
+                        $cfg = Join-Path $staged 'app\\%s.cfg'
+                        $versionMatch = [regex]::Match([System.IO.File]::ReadAllText($cfg), 'app-version=([0-9]+\\.[0-9]+\\.[0-9]+)')
+                        if (-not $versionMatch.Success) { throw 'staged config has no app-version' }
+                        $version = $versionMatch.Groups[1].Value
+                        if ($version -notmatch '^[0-9]+\\.[0-9]+\\.[0-9]+$') { throw ('unexpected app-version ' + $version) }
+                        $keep = @(Get-ChildItem -LiteralPath (Join-Path $staged 'app') -Filter '*-all.jar' | ForEach-Object { $_.Name })
+                        if ($keep.Count -gt 0) {
+                            Get-ChildItem -LiteralPath (Join-Path $root 'app') -Filter '*-all.jar' |
+                                Where-Object { $keep -notcontains $_.Name } |
+                                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+                        }
+                        $sizeKb = [int]((Get-ChildItem -LiteralPath $staged -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1KB)
+                        $appName = '%s'
+                        $uninstallPath = 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+                        $views = @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)
+                        foreach ($hive in @([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryHive]::LocalMachine)) {
+                            foreach ($view in $views) {
+                                $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+                                $uninstall = $base.OpenSubKey($uninstallPath, $true)
+                                if ($null -eq $uninstall) { continue }
+                                foreach ($keyName in $uninstall.GetSubKeyNames()) {
+                                    $entry = $uninstall.OpenSubKey($keyName, $true)
+                                    if ($null -eq $entry) { continue }
+                                    if ([string]$entry.GetValue('DisplayName') -ne $appName) { continue }
+                                    $location = [string]$entry.GetValue('InstallLocation')
+                                    if ($location -ne '' -and $location.TrimEnd('\\') -ine $root.TrimEnd('\\')) { continue }
+                                    $entry.SetValue('DisplayVersion', $version, [Microsoft.Win32.RegistryValueKind]::String)
+                                    $entry.SetValue('EstimatedSize', $sizeKb, [Microsoft.Win32.RegistryValueKind]::DWord)
+                                    Write-Log ('apps list entry ' + $keyName + ' set to ' + $version)
+                                }
+                            }
+                        }
+                    } catch {
+                        Write-Log ('Could not refresh the apps list: ' + $_.Exception.Message)
+                    }
                     Remove-Item -LiteralPath $staged -Recurse -Force
                     Remove-Item -LiteralPath $zip -Force
                     Start-Process -FilePath $exe -WorkingDirectory $root
@@ -381,7 +426,7 @@ public final class GitHubUpdater {
                     Write-Log ('UPDATE FAILED: ' + $_.Exception.Message)
                     exit 1
                 }
-                """.formatted(root, staged, zip, log, EXECUTABLE);
+                """.formatted(root, staged, zip, log, EXECUTABLE, APP_NAME, APP_NAME);
     }
 
     private static String psLiteral(String value) {

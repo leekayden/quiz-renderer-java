@@ -10,17 +10,95 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class GitHubUpdaterTest {
 
     @TempDir
     Path tempDirectory;
+
+    @Test
+    void applyScriptRefreshesTheAppsListAndDropsTheOldProgramPackage() throws Exception {
+        // The same folders the trial fills: the script works in them.
+        Path work = tempDirectory.resolve("work");
+        String script = GitHubUpdater.createApplyScriptForTest(
+                work.resolve("install"), work.resolve("update").resolve("staged"), work.resolve("update").resolve("a.zip"));
+
+        // The apps list entry is found by the app's name and folder, in every
+        // place the installer may have written it, and gets the staged version.
+        assertThat(script).contains("SetValue('DisplayVersion', $version");
+        assertThat(script).contains("[Microsoft.Win32.RegistryHive]::CurrentUser");
+        assertThat(script).contains("[Microsoft.Win32.RegistryHive]::LocalMachine");
+        assertThat(script).contains("GetValue('InstallLocation')");
+        assertThat(script).contains("app\\Quiz Renderer.cfg");
+        // Only packages that the staged image does not bring are removed.
+        assertThat(script).contains("Where-Object { $keep -notcontains $_.Name }");
+        // A failure here must not fail the update: the files are already in place.
+        assertThat(script).contains("Could not refresh the apps list");
+        // The old plain copy step is still the one that installs the files.
+        assertThat(script).contains("robocopy.exe $staged $root");
+
+        runApplyScriptTrial(script, work);
+    }
+
+    /**
+     * Runs the real script on Windows, with the things it hard-codes pointed
+     * at a scratch area: the apps list, the launch, the admin prompt, the wait
+     * and the log. The trial script prints one "name: value" line per check.
+     */
+    private void runApplyScriptTrial(String script, Path work) throws Exception {
+        Path powershell = Path.of(System.getenv().getOrDefault("SystemRoot", "C:\\Windows"),
+                "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        assumeTrue(isWindows() && Files.isRegularFile(powershell),
+                "the apply script only runs on Windows");
+
+        Path scriptFile = tempDirectory.resolve("apply-update.ps1");
+        Files.writeString(scriptFile, script, StandardCharsets.UTF_8);
+        Path trial;
+        try (var in = GitHubUpdaterTest.class.getResourceAsStream("/updater/apply-trial.ps1")) {
+            assertThat(in).as("trial script").isNotNull();
+            trial = tempDirectory.resolve("apply-trial.ps1");
+            Files.copy(in, trial, StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.createDirectory(work);
+
+        Process process = new ProcessBuilder(powershell.toString(), "-NoProfile", "-ExecutionPolicy",
+                "Bypass", "-File", trial.toString(), scriptFile.toString(), work.toString())
+                .redirectErrorStream(true)
+                .start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(process.waitFor()).as("output of the trial:%n%s", output).isEqualTo(0);
+
+        assertThat(output).as(output).contains("script-exit-code: 0");
+        // The pretend files add up to less than a kilobyte, so the size is 0.
+        assertThat(output).contains("entry right: DisplayVersion=9.9.9 EstimatedSize=0");
+        assertThat(output).contains("entry blank-location: DisplayVersion=9.9.9 EstimatedSize=0");
+        assertThat(output).contains("entry decoy-other-folder: DisplayVersion=0.0.1 EstimatedSize=1");
+        assertThat(output).contains("entry decoy-other-name: DisplayVersion=0.0.1 EstimatedSize=1");
+        assertThat(output).contains("launcher-replaced: True");
+        assertThat(output).contains("config-replaced: True");
+        assertThat(output).contains("packages-left: quiz-renderer-java-9.9.9-all.jar");
+        assertThat(output).contains("untouched-file-kept: True");
+        assertThat(output).contains("staged-removed: True");
+        assertThat(output).contains("zip-removed: True");
+        assertThat(output).contains("scratch-key-removed: True");
+        assertThat(output).contains("set to 9.9.9");
+        // The copy tool's summary has a column headed "FAILED", so look for
+        // the script's own error lines only.
+        assertThat(output).doesNotContain("UPDATE FAILED");
+        assertThat(output).doesNotContain("Could not refresh the apps list");
+    }
+
+    private static boolean isWindows() {
+        return System.getProperty("os.name", "").toLowerCase().contains("win");
+    }
 
     @Test
     void comparesNumericVersionComponents() {
