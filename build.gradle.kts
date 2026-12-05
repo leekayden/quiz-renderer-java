@@ -108,7 +108,7 @@ tasks.register<Exec>("jpackageAppImage") {
             "--name", "Quiz Renderer",
             "--app-version", version.toString(),
             "--description", "Quiz Renderer desktop client",
-            "--vendor", "Kayde",
+            "--vendor", "Kayden Lee",
             "--input", input.absolutePath,
             "--main-jar", jarName,
             "--main-class", application.mainClass.get(),
@@ -133,6 +133,7 @@ tasks.register<Exec>("jpackageInstaller") {
     dependsOn("prepareJpackageInput")
     group = "distribution"
     description = "Builds the Windows installer with jpackage (requires JDK 21 jpackage on PATH)."
+    val wixResources = layout.projectDirectory.dir("packaging/wix")
     doFirst {
         val dest = layout.buildDirectory.dir("installer").get().asFile
         dest.mkdirs()
@@ -145,11 +146,13 @@ tasks.register<Exec>("jpackageInstaller") {
             "--name", "Quiz Renderer",
             "--app-version", version.toString(),
             "--description", "Quiz Renderer desktop client",
-            "--vendor", "Kayde",
+            "--vendor", "Kayden Lee",
             "--input", input.absolutePath,
             "--main-jar", jarName,
             "--main-class", application.mainClass.get(),
             "--jlink-options", "--strip-debug --no-man-pages --no-header-files",
+            // Adds the "Run Quiz Renderer" box to the installer's last page.
+            "--resource-dir", wixResources.asFile.absolutePath,
             "--dest", dest.absolutePath,
             "--win-dir-chooser",
             "--win-menu",

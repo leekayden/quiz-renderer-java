@@ -42,6 +42,11 @@ model), which is what lets the in-app updater replace files without a UAC
 prompt. Building the MSI needs the WiX 3 toolset on `PATH`; the app-image ZIP
 does not.
 
+The MSI is built from `packaging/wix/main.wxs`, which `gen_main_wxs.py` in
+the same folder generates from the stock `main.wxs` inside JDK 21. The one
+addition is the **Run Quiz Renderer** checkbox on the installer's last page.
+After a Java update, regenerate the file from the new stock copy.
+
 Pass `-PappVersion=x.y.z` to stamp a version other than the default.
 
 ## In-app updates
